@@ -1,3 +1,4 @@
+import { backups } from './backups'
 import { calendar } from './calendar'
 import { stageEditor } from './stages'
 import { detailsEditor, type Details } from './details'
@@ -17,7 +18,7 @@ const stages:Record<string,string> = {
 }
 document.body.innerHTML = `
 <aside><strong><img src="${logo}" width="32" alt="">OfferSteps</strong>
-<nav><button id="active">Вакансии</button><button id="calendar">Календарь</button><button id="archive">Архив</button><button id="analytics">Аналитика</button></nav>
+<nav><button id="active">Вакансии</button><button id="calendar">Календарь</button><button id="archive">Архив</button><button id="analytics">Аналитика</button><button id="backups">Данные</button></nav>
 <small>● &nbsp; Данные на устройстве</small></aside>
 <main>
 <header><h1></h1><button class="primary" id="add">＋ Вакансия</button></header>
@@ -29,7 +30,7 @@ document.body.innerHTML = `
 <section></section>
 <footer><button id="prev">← Назад</button><span></span><button id="next">Далее →</button></footer>
 </main>
-<dialog><form>
+<dialog id="editor"><form>
 <header><h2></h2><button type="button" id="cancel" aria-label="Закрыть">✕</button></header>
 <label>Компания<input id="company" required autofocus pattern=".*\\S.*"></label>
 <label>Должность<input id="position" required pattern=".*\\S.*"></label>
@@ -44,7 +45,7 @@ const el = <T extends HTMLElement = HTMLElement>(selector:string) => document.qu
 const button = (id:string) => el<HTMLButtonElement>('#'+id)
 const steps = stageEditor(el<HTMLDetailsElement>("#steps"))
 const editor = detailsEditor(el('#details'))
-const modal = el<HTMLDialogElement>('dialog')
+const modal = el<HTMLDialogElement>('#editor')
 const status = el<HTMLSelectElement>('#status')
 const company = el<HTMLInputElement>('#company')
 const position = el<HTMLInputElement>('#position')
@@ -70,7 +71,7 @@ function edit(item:Item={id:null,company:'',position:'',status:'saved',notes:'',
   current=item.id
   editor.reset(item.details)
   void steps.reset(item.id)
-  el('dialog h2').textContent=current?'Карточка вакансии':'Новая вакансия'
+  el('#editor h2').textContent=current?'Карточка вакансии':'Новая вакансия'
   company.value=item.company
   position.value=item.position
   notes.value=item.notes
@@ -92,6 +93,7 @@ function edit(item:Item={id:null,company:'',position:'',status:'saved',notes:'',
 async function load(){
   const seq=++request
   button('analytics').ariaPressed='false'
+  button('backups').ariaPressed='false'
   button('calendar').ariaPressed='false'
   el('.tools').hidden=false
   el('h1').textContent=archived?'Архив':'Вакансии'
@@ -159,6 +161,10 @@ function showPage(page:string,title:string){
   el('.tools').hidden=el('main footer').hidden=true
   return seq
 }
+button('backups').onclick=()=>{
+  showPage('backups','Данные')
+  el('section').replaceChildren(backups())
+}
 button('calendar').onclick=()=>{
   showPage('calendar','Календарь')
   el('section').replaceChildren(schedule.root)
@@ -199,6 +205,6 @@ async function update(deleting:boolean){
 button('delete').onclick=()=>{if(confirm('Удалить вакансию вместе с историей?')) void update(true)}
 el('form').onsubmit=e=>{e.preventDefault();void update(false)}
 window.onkeydown=e=>{
-  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='n'&&!modal.open){e.preventDefault();edit()}
+  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='n'&&!document.querySelector('dialog[open]')&&!button('add').disabled){e.preventDefault();edit()}
 }
 void load()

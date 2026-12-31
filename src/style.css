@@ -96,3 +96,8 @@ td small {display:block;margin:4px 0 0}
 .agenda button {display:flex;gap:20px;align-items:center;text-align:left;width:100%;margin-top:6px;overflow-wrap:anywhere;color:light-dark(#192032,#edf1ff)}
 .agenda time {color:var(--accent);font-variant-numeric:tabular-nums;flex-shrink:0}
 .agenda small {display:block;margin:3px 0}
+.backups {padding:22px}
+.backups p {max-width:65ch;color:var(--muted)}
+.backups>div>div {display:flex;gap:14px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}
+.backups small {margin:0 auto 0 0}
+.backups dialog {padding-top:24px}

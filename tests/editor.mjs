@@ -14,6 +14,7 @@ try {
   await page.addInitScript(()=>{
     let saved
     window.__TAURI_INTERNALS__={invoke:async(command,args)=>{
+      if(command==='backups')return args.action==='list'?[]:[{timestamp:123456789,bytes:1024}]
       if(command==='list')return saved?{items:[saved.item],total:1}:{items:[],total:0}
       if(command==='save'){
         saved=structuredClone(args)
@@ -69,6 +70,17 @@ try {
   await page.getByText('Нет запланированных этапов').waitFor()
   await page.getByLabel('Назад',{exact:true}).first().click()
   await page.waitForSelector('.agenda button')
+  await page.click('#backups')
+  await page.getByText('Создать копию').click()
+  await page.getByText('Восстановить…').click()
+  await page.getByText('Отмена').click()
+  assert.equal(await page.locator('dialog[open]').count(),0)
+  await page.getByText('Восстановить…').click()
+  await page.locator('.backups dialog .primary').click()
+  await page.getByText('Данные восстановлены.',{exact:false}).waitFor()
+  await page.click('#active')
+  await page.getByText('Synthetic').click()
+  assert.equal(await page.inputValue('#company'),'Synthetic')
   assert.deepEqual(errors,[])
   console.log('Editor checks passed')
 } finally {
