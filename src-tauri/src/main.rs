@@ -6,6 +6,16 @@ use tauri::Manager;
 
 type Database = Mutex<Connection>;
 
+const MIGRATIONS: &[&str] = &[
+    include_str!("001_initial.sql"),
+    include_str!("002_details.sql"),
+    include_str!("003_stages.sql"),
+    include_str!("004_archive.sql"),
+    include_str!("005_submission.sql"),
+    include_str!("006_companies.sql"),
+    include_str!("007_offers.sql"),
+];
+
 fn migrate(db: &mut Connection) -> rusqlite::Result<()> {
     db.create_scalar_function(
         "fold",
@@ -17,45 +27,11 @@ fn migrate(db: &mut Connection) -> rusqlite::Result<()> {
     db.pragma_update(None, "foreign_keys", true)?;
     let tx = db.transaction()?;
     let version = tx.pragma_query_value(None, "user_version", |row| row.get::<_, i32>(0))?;
-    match version {
-        0 => tx.execute_batch(
-            "CREATE TABLE applications (
-            id INTEGER PRIMARY KEY,
-            company TEXT NOT NULL,
-            position TEXT NOT NULL,
-            status TEXT NOT NULL DEFAULT 'saved',
-            notes TEXT NOT NULL DEFAULT '',
-            created_at INTEGER NOT NULL DEFAULT (unixepoch())
-        );
-        CREATE TABLE events (
-            id INTEGER PRIMARY KEY,
-            application_id INTEGER NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
-            status TEXT NOT NULL,
-            created_at INTEGER NOT NULL DEFAULT (unixepoch())
-        );
-        CREATE INDEX events_application ON events(application_id, id);
-        PRAGMA user_version = 1;",
-        )?,
-        1..=7 => (),
-        _ => return Err(rusqlite::Error::InvalidQuery),
-    }
-    if version < 2 {
-        tx.execute_batch(include_str!("002_details.sql"))?;
-    }
-    if version < 3 {
-        tx.execute_batch(include_str!("003_stages.sql"))?;
-    }
-    if version < 4 {
-        tx.execute_batch(include_str!("004_archive.sql"))?;
-    }
-    if version < 5 {
-        tx.execute_batch(include_str!("005_submission.sql"))?;
-    }
-    if version < 6 {
-        tx.execute_batch(include_str!("006_companies.sql"))?;
-    }
-    if version < 7 {
-        tx.execute_batch(include_str!("007_offers.sql"))?;
+    let remaining = MIGRATIONS
+        .get(version as usize..)
+        .ok_or(rusqlite::Error::InvalidQuery)?;
+    for sql in remaining {
+        tx.execute_batch(sql)?;
     }
     tx.commit()
 }
@@ -188,4 +164,21 @@ fn first_submission_survives_migration_and_later_status_changes() {
         .unwrap(),
         "2026-06-09"
     );
+}
+
+#[test]
+fn each_migration_sets_its_version_and_supports_upgrade() {
+    for start in 0..=MIGRATIONS.len() {
+        let mut db = Connection::open_in_memory().unwrap();
+        for sql in &MIGRATIONS[..start] {
+            db.execute_batch(sql).unwrap();
+        }
+        let version = |db: &Connection| {
+            db.pragma_query_value(None, "user_version", |r| r.get::<_, usize>(0))
+                .unwrap()
+        };
+        assert_eq!(version(&db), start);
+        migrate(&mut db).unwrap();
+        assert_eq!(version(&db), MIGRATIONS.len());
+    }
 }

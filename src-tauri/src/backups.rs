@@ -203,15 +203,14 @@ fn restores_v4_without_mutating_original_snapshot() {
     let mut db = Connection::open_in_memory().unwrap();
     crate::migrate(&mut db).unwrap();
     let path = file(&dir, 10);
-    let mut old = Connection::open(&path).unwrap();
-    copy(&db, &mut old).unwrap();
+    let old = Connection::open(&path).unwrap();
+    for sql in &crate::MIGRATIONS[..4] {
+        old.execute_batch(sql).unwrap();
+    }
     old.execute_batch(
-        "DROP TRIGGER register_offer; DROP TABLE offers; DROP VIEW company_directory; DROP INDEX applications_company; DROP TABLE company_profiles; DROP INDEX applications_submission;
-       DROP TRIGGER record_submission;
-       ALTER TABLE applications DROP COLUMN submitted_on;
-       INSERT INTO applications(company,position,status) VALUES('Sample','Engineer','applied');
-       INSERT INTO events(application_id,status,created_at) VALUES(1,'applied',1700000000);
-       PRAGMA user_version=4;",
+        "INSERT INTO applications(company,position,status) VALUES('Sample','Engineer','accepted');
+         INSERT INTO events(application_id,status,created_at) VALUES
+            (1,'applied',1700000000),(1,'offer',1700001000),(1,'accepted',1700002000);",
     )
     .unwrap();
     drop(old);
@@ -219,6 +218,14 @@ fn restores_v4_without_mutating_original_snapshot() {
     restore(&mut db, &dir, 10).unwrap();
     let ok:bool=db.query_row("SELECT submitted_on=date(1700000000,'unixepoch','localtime') FROM applications WHERE id=1",[],|r|r.get(0)).unwrap();
     assert!(ok);
+    let offers: i64 = db
+        .query_row(
+            "SELECT count(*) FROM offers WHERE application_id=1 AND salary IS NULL",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(offers, 1);
     assert_eq!(fs::read(&path).unwrap(), original);
     fs::remove_dir_all(dir).unwrap();
 }
