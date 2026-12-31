@@ -21,11 +21,10 @@ pub(super) fn overview(db: &Connection, now: &str) -> rusqlite::Result<Dashboard
     let mut stmt=db.prepare(
       "WITH RECURSIVE days(day) AS (
           SELECT date(?1,'-13 days') UNION ALL SELECT date(day,'+1 day') FROM days WHERE day<date(?1)
-       ), submitted AS (
-          SELECT application_id,date(min(created_at),'unixepoch','localtime') day FROM events WHERE status='applied' GROUP BY application_id
        ), daily AS (
-          SELECT coalesce(nullif(a.applied_on,''),s.day) day,count(*) n FROM applications a
-          LEFT JOIN submitted s ON s.application_id=a.id GROUP BY 1
+          SELECT coalesce(nullif(applied_on,''),submitted_on) day,count(*) n FROM applications
+          WHERE coalesce(nullif(applied_on,''),submitted_on) BETWEEN date(?1,'-13 days') AND date(?1)
+          GROUP BY 1
        )
        SELECT days.day,coalesce(daily.n,0) FROM days LEFT JOIN daily USING(day) ORDER BY days.day")?;
     let activity = stmt

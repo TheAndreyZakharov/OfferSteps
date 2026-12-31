@@ -8,7 +8,6 @@ use tauri::State;
 const COHORT: &str = "
 WITH history AS (
  SELECT application_id,
-   min(CASE WHEN status='applied' THEN date(created_at,'unixepoch','localtime') END) AS submitted,
    min(CASE WHEN status='invited' THEN id END) AS invitation_id,
    min(CASE WHEN status='interviewed' THEN id END) AS interview_id,
    max(CASE WHEN status='interviewed' THEN id END) AS last_interview_id,
@@ -20,7 +19,7 @@ WITH history AS (
  FROM events GROUP BY application_id
 ), cohort AS (
  SELECT a.id,a.company,a.position,a.status,a.archived,trim(a.source) source,trim(a.resume) resume,
-        coalesce(nullif(a.applied_on,''),h.submitted) AS applied,
+        coalesce(nullif(a.applied_on,''),a.submitted_on) AS applied,
         h.invitation_id,h.interview_id,h.last_interview_id,h.offer_id,
         coalesce(h.invited,0) invited,coalesce(h.interviewed,0) interviewed,
         coalesce(h.offered,0) offered,coalesce(h.accepted,0) accepted

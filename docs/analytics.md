@@ -25,3 +25,8 @@ status, including archived cards. No response does not establish a rejection.
 Source and resume comparisons use the currently saved values, trimmed of
 surrounding spaces. Selecting a group filters the entire cohort. Empty values
 form a separate group. The list of cards for each milestone is paginated.
+
+The first submission event stores its local day at write time. Previously
+recorded timestamps are converted once using the local zone at migration.
+Changing time zone afterwards leaves the recorded day unchanged. Clearing
+a manually entered date falls back to the original submission day.

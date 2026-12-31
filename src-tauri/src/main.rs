@@ -29,7 +29,7 @@ fn migrate(db: &mut Connection) -> rusqlite::Result<()> {
         CREATE INDEX events_application ON events(application_id, id);
         PRAGMA user_version = 1;",
         )?,
-        1..=4 => (),
+        1..=5 => (),
         _ => return Err(rusqlite::Error::InvalidQuery),
     }
     if version < 2 {
@@ -40,6 +40,9 @@ fn migrate(db: &mut Connection) -> rusqlite::Result<()> {
     }
     if version < 4 {
         tx.execute_batch(include_str!("004_archive.sql"))?;
+    }
+    if version < 5 {
+        tx.execute_batch(include_str!("005_submission.sql"))?;
     }
     tx.commit()
 }
@@ -102,9 +105,9 @@ fn migration_preserves_existing_records() {
 fn upgrades_first_release_without_losing_history() {
     let mut db = Connection::open_in_memory().unwrap();
     db.execute_batch("CREATE TABLE applications(id INTEGER PRIMARY KEY,company TEXT,position TEXT,status TEXT,notes TEXT,created_at INTEGER);
-      CREATE TABLE events(application_id INTEGER,status TEXT);
+      CREATE TABLE events(application_id INTEGER,status TEXT,created_at INTEGER);
       INSERT INTO applications VALUES(7,'A','B','saved','keep',1);
-      INSERT INTO events VALUES(7,'saved');
+      INSERT INTO events VALUES(7,'saved',1);
       PRAGMA user_version=1;").unwrap();
     migrate(&mut db).unwrap();
     assert_eq!(db.query_row("SELECT count(*) FROM applications a JOIN events e ON a.id=e.application_id WHERE notes='keep' AND rating IS NULL AND grade=''",[],|r|r.get::<_,i64>(0)).unwrap(),1);
@@ -135,5 +138,32 @@ fn archive_migration_recovers_last_real_status() {
             ("saved".into(), true),
             ("closed".into(), false)
         ]
+    );
+}
+
+#[test]
+fn first_submission_survives_migration_and_later_status_changes() {
+    let db = Connection::open_in_memory().unwrap();
+    db.execute_batch(
+        "CREATE TABLE applications(id INTEGER PRIMARY KEY,applied_on TEXT);
+        CREATE TABLE events(application_id INTEGER,status TEXT,created_at INTEGER);
+        INSERT INTO applications VALUES(1,''),(2,'2026-06-09');
+        INSERT INTO events VALUES(1,'applied',86400),(1,'applied',172800);",
+    )
+    .unwrap();
+    db.execute_batch(include_str!("005_submission.sql"))
+        .unwrap();
+    db.execute_batch("INSERT INTO events VALUES(1,'applied',259200),(2,'applied',86400);")
+        .unwrap();
+    let correct=db.query_row("SELECT count(*) FROM applications WHERE submitted_on=date(86400,'unixepoch','localtime')",[],|r|r.get::<_,i64>(0)).unwrap();
+    assert_eq!(correct, 2);
+    assert_eq!(
+        db.query_row(
+            "SELECT coalesce(nullif(applied_on,''),submitted_on) FROM applications WHERE id=2",
+            [],
+            |r| r.get::<_, String>(0)
+        )
+        .unwrap(),
+        "2026-06-09"
     );
 }
