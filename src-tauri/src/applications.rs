@@ -137,6 +137,16 @@ fn write(
     stages: Option<StageEdit>,
 ) -> rusqlite::Result<i64> {
     let tx = conn.transaction()?;
+    let id = write_row(&tx, item, stages)?;
+    tx.commit()?;
+    Ok(id)
+}
+
+fn write_row(
+    tx: &rusqlite::Transaction,
+    item: Application,
+    stages: Option<StageEdit>,
+) -> rusqlite::Result<i64> {
     let values = params![
         item.company.trim(),
         item.position.trim(),
@@ -188,9 +198,8 @@ fn write(
         )?;
     }
     if let Some(edit) = stages {
-        super::stages::record(&tx, id, &edit.items, edit.version)?;
+        super::stages::record(tx, id, &edit.items, edit.version)?;
     }
-    tx.commit()?;
     Ok(id)
 }
 
@@ -492,4 +501,91 @@ fn archiving_preserves_status_and_records_both_transitions() {
         )
         .unwrap();
     assert_eq!(events, "offer,archived,restored");
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case", tag = "field", content = "value")]
+pub enum Change {
+    Company(String),
+    Position(String),
+    Status(String),
+    Archive(bool),
+    Grade(String),
+    Source(String),
+    Location(String),
+    Resume(String),
+    Rating(Option<u8>),
+}
+
+fn patch(conn: &mut Connection, ids: &[i64], change: Change) -> rusqlite::Result<()> {
+    if ids.is_empty() || ids.len() > 100 {
+        return Err(rusqlite::Error::InvalidQuery);
+    }
+    let tx = conn.transaction()?;
+    let sql = format!("{SELECT_APPLICATION} FROM applications WHERE id=?");
+    for id in ids {
+        let mut row = tx.query_row(&sql, [id], read_application)?;
+        match &change {
+            Change::Company(value) => row.company = value.trim().into(),
+            Change::Position(value) => row.position = value.trim().into(),
+            Change::Status(value) => row.status = value.trim().into(),
+            Change::Archive(value) => row.archived = *value,
+            Change::Grade(value) => row.details.grade = value.trim().into(),
+            Change::Source(value) => row.details.source = value.trim().into(),
+            Change::Location(value) => row.details.location = value.trim().into(),
+            Change::Resume(value) => row.details.resume = value.trim().into(),
+            Change::Rating(value) => row.details.rating = value.map(i64::from),
+        }
+        if row.company.is_empty()
+            || row.position.is_empty()
+            || matches!(row.status.as_str(), "" | "archived" | "restored")
+        {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
+        write_row(&tx, row, None)?;
+    }
+    tx.commit()
+}
+
+#[tauri::command]
+pub async fn change_applications(
+    db: State<'_, Database>,
+    ids: Vec<i64>,
+    change: Change,
+) -> Result<(), String> {
+    with_db(db, |conn| patch(conn, &ids, change))
+}
+
+#[test]
+fn bulk_edits_are_atomic_and_preserve_unrelated_fields() {
+    let mut db = Connection::open_in_memory().unwrap();
+    crate::migrate(&mut db).unwrap();
+    db.execute_batch(
+        "INSERT INTO applications(company,position,notes) VALUES('A','X','Keep'),('B','Y','Keep');
+        INSERT INTO stage_versions(application_id,snapshot) VALUES(1,'[]');",
+    )
+    .unwrap();
+    assert!(patch(&mut db, &[1, 3], Change::Status("applied".into())).is_err());
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM events", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+    assert!(patch(&mut db, &[1], Change::Company(" ".into())).is_err());
+    patch(&mut db, &[1, 2], Change::Status("applied".into())).unwrap();
+    patch(&mut db, &[1, 2], Change::Status("applied".into())).unwrap();
+    patch(&mut db, &[1, 2], Change::Archive(true)).unwrap();
+    patch(&mut db, &[1], Change::Position("Lead".into())).unwrap();
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM events", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        4
+    );
+    assert_eq!(db.query_row("SELECT count(*) FROM applications WHERE archived AND status='applied' AND notes='Keep' AND submitted_on IS NOT NULL",[],|r|r.get::<_,i64>(0)).unwrap(),2);
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM stage_versions", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
 }

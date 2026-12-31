@@ -37,6 +37,13 @@ try {
         saved.item.id=1
         return 1
       }
+      if(command==='change_applications'){
+        const {field,value}=args.change
+        if(field==='archive')saved.item.archived=value
+        else if(field in saved.item)saved.item[field]=value
+        else saved.item.details[field]=value
+        return
+      }
       if(command==='application')return saved.item
       if(command==='schedule')return saved.stages.items.filter(s=>s.scheduled>=args.start&&s.scheduled<args.end).map(s=>({...s,id:1,company:saved.item.company,position:saved.item.position}))
       if(command==='history')return [[1,'saved']]
@@ -115,6 +122,26 @@ try {
   await page.waitForSelector('#active[aria-pressed=true]')
   assert.equal(await page.textContent('td span'),'Получен оффер')
   await checkLayout('table')
+  await page.getByRole('button',{name:'Engineer',exact:true}).click()
+  await page.locator('td input[aria-label="Должность"]').fill('Lead')
+  await page.keyboard.press('Enter')
+  await page.getByRole('button',{name:'Lead',exact:true}).waitFor()
+  await page.locator('.status-cell select').selectOption('waiting')
+  await page.getByText('Ожидание ответа',{exact:true}).filter({visible:true}).first().waitFor()
+  await page.locator('thead input').check()
+  await page.locator('.bulk select').selectOption('offer')
+  await page.getByText('Применить',{exact:true}).click()
+  await page.locator('td span.offer').waitFor()
+  await page.click('.settings')
+  await page.getByLabel('Выше · Статус').click()
+  await page.getByText('Готово',{exact:true}).click()
+  await page.waitForFunction(()=>document.querySelectorAll('th')[2].textContent==='Статус')
+  await page.click('#active')
+  await page.waitForSelector('td span.offer')
+  assert.equal(await page.locator('th').nth(2).textContent(),'Статус')
+  await page.click('.settings')
+  await page.getByText('По умолчанию',{exact:true}).click()
+  await page.getByText('Готово',{exact:true}).click()
   await page.click('#analytics')
   await page.waitForSelector('button.step')
   await checkLayout('funnel-dark')

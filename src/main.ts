@@ -1,3 +1,4 @@
+import { applicationTable } from './table'
 import { dashboard } from './dashboard'
 import { funnel } from './funnel'
 import { backups } from './backups'
@@ -9,7 +10,7 @@ import { invoke } from '@tauri-apps/api/core'
 import logo from '../assets/offersteps.svg'
 import './style.css'
 
-type Item = { id:number|null, archived:boolean, company:string, position:string, status:string, notes:string, details:Details }
+export type Item = { id:number|null, archived:boolean, company:string, position:string, status:string, notes:string, details:Details }
 const stages:Record<string,string> = {
   saved:'Сохранена', applied:'Отклик отправлен', review:'На рассмотрении',
   invited:'Приглашение', scheduled:'Интервью назначено', interviewed:'Интервью пройдено',
@@ -129,24 +130,13 @@ async function load(){
       if(!archived) el('article button').onclick=()=>edit()
       return
     }
-    panel.innerHTML='<table><thead><tr><th>Компания</th><th>Должность</th><th>Статус</th></tr></thead><tbody></tbody></table>'
-    const body=el<HTMLTableSectionElement>('tbody')
-    for(const item of rows){
-      const row=body.insertRow()
-      const link=document.createElement('button')
-      link.textContent=item.company
-      row.insertCell().append(link)
-      const role=row.insertCell()
-      role.textContent=item.position
-      const subtitle=document.createElement('small')
-      subtitle.textContent=[item.details.grade,item.details.location,item.details.rating?'★ '+item.details.rating:''].filter(Boolean).join(' · ')
-      if(subtitle.textContent)role.append(subtitle)
-      const badge=document.createElement('span')
-      badge.textContent=stages[item.status]
-      badge.className=item.status
-      row.insertCell().append(badge)
-      row.onclick=()=>edit(item)
-    }
+    panel.replaceChildren(applicationTable(rows,stages,archived,edit,async()=>{
+      if(seq!==request)return
+      const scroller=panel.querySelector('.table-scroll')!
+      const {scrollLeft,scrollTop}=scroller
+      await load()
+      if(request===seq+1)panel.querySelector('.table-scroll')?.scrollTo(scrollLeft,scrollTop)
+    }))
   }catch{if(seq===request)panel.textContent='Не удалось загрузить вакансии. Откройте приложение OfferSteps.'}
 }
 async function openApplication(id:number,showSteps=false){
