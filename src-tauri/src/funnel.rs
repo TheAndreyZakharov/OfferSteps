@@ -39,8 +39,8 @@ pub struct Filter {
     resume: Option<String>,
 }
 
-#[derive(Serialize, Debug, Default)]
-struct Group {
+#[derive(Deserialize, Serialize, Debug, Default)]
+pub struct Group {
     name: String,
     count: u32,
     offers: u32,
@@ -51,6 +51,8 @@ struct Group {
 pub struct Report {
     counts: [u32; 5],
     overlap: [u32; 4],
+    source_total: u32,
+    resume_total: u32,
     sources: Vec<Group>,
     resumes: Vec<Group>,
     open: u32,
@@ -65,53 +67,107 @@ impl Filter {
     }
 }
 
-pub(super) fn calculate(db: &Connection, f: &Filter) -> rusqlite::Result<Report> {
-    use std::collections::HashMap;
-    let mut stmt=db.prepare(&format!("{COHORT}
-      SELECT source,resume,count(*),count(*) FILTER(WHERE invited),count(*) FILTER(WHERE interviewed),
-      count(*) FILTER(WHERE offered),count(*) FILTER(WHERE accepted),
-      count(*) FILTER(WHERE invitation_id<last_interview_id),
-      count(*) FILTER(WHERE interview_id<offer_id),
-      count(*) FILTER(WHERE NOT archived AND status NOT IN ('closed','rejected','withdrawn','declined','accepted','silent')),
-      count(*) FILTER(WHERE status='rejected'),
-      count(*) FILTER(WHERE status IN ('withdrawn','declined')),
-      count(*) FILTER(WHERE status='silent')
-      FROM selected GROUP BY source,resume"))?;
-    let mut rows = stmt.query(f.args())?;
-    let mut report = Report::default();
-    let mut sources = HashMap::<String, Group>::new();
-    let mut resumes = HashMap::<String, Group>::new();
-    while let Some(row) = rows.next()? {
-        for (i, amount) in report.counts.iter_mut().enumerate() {
-            *amount += row.get::<_, u32>(i + 2)?;
-        }
-        report.overlap[1] += row.get::<_, u32>(7)?;
-        report.overlap[2] += row.get::<_, u32>(8)?;
-        report.open += row.get::<_, u32>(9)?;
-        report.rejected += row.get::<_, u32>(10)?;
-        report.withdrawn += row.get::<_, u32>(11)?;
-        report.silent += row.get::<_, u32>(12)?;
-        for (index, map) in [&mut sources, &mut resumes].into_iter().enumerate() {
-            let name = row.get::<_, String>(index)?;
-            let group = map.entry(name.clone()).or_insert_with(|| Group {
-                name,
-                ..Default::default()
-            });
-            group.count += row.get::<_, u32>(2)?;
-            group.invited += row.get::<_, u32>(3)?;
-            group.offers += row.get::<_, u32>(5)?;
-        }
+#[derive(Copy, Clone, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Dimension {
+    Source,
+    Resume,
+}
+
+impl Dimension {
+    fn query(self, paging: bool) -> String {
+        let column = match self {
+            Self::Source => "source",
+            Self::Resume => "resume",
+        };
+        let offset = if paging { " OFFSET ?5" } else { "" };
+        format!(
+            "SELECT {column} name,count(*) n,count(*) FILTER(WHERE offered) offers,
+            count(*) FILTER(WHERE invited) invited FROM selected GROUP BY {column}
+            ORDER BY n DESC,{column} COLLATE BINARY LIMIT 20{offset}"
+        )
     }
-    report.overlap[0] = report.counts[1];
-    report.overlap[3] = report.counts[4];
-    let sorted = |map: HashMap<String, Group>| {
-        let mut groups = map.into_values().collect::<Vec<_>>();
-        groups.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.name.cmp(&b.name)));
-        groups
-    };
-    report.sources = sorted(sources);
-    report.resumes = sorted(resumes);
-    Ok(report)
+    fn initial_page(self) -> String {
+        format!("(SELECT json_group_array(json_object('name',name,'count',n,'offers',offers,'invited',invited))
+            FROM ({}))",self.query(false))
+    }
+}
+
+const MILESTONES: &str =
+    "count(*),count(*) FILTER(WHERE invited),count(*) FILTER(WHERE interviewed),
+    count(*) FILTER(WHERE offered),count(*) FILTER(WHERE accepted)";
+
+pub(super) fn milestone_counts(db: &Connection) -> rusqlite::Result<[u32; 5]> {
+    db.query_row(
+        &format!("{COHORT} SELECT {MILESTONES} FROM selected"),
+        Filter::default().args(),
+        |r| Ok([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?]),
+    )
+}
+
+pub(super) fn calculate(db: &Connection, f: &Filter) -> rusqlite::Result<Report> {
+    let sql=format!("{COHORT} SELECT {MILESTONES},
+      count(*) FILTER(WHERE invitation_id<last_interview_id),count(*) FILTER(WHERE interview_id<offer_id),
+      count(*) FILTER(WHERE NOT archived AND status NOT IN ('closed','rejected','withdrawn','declined','accepted','silent')),
+      count(*) FILTER(WHERE status='rejected'),count(*) FILTER(WHERE status IN ('withdrawn','declined')),
+      count(*) FILTER(WHERE status='silent'),count(DISTINCT source),count(DISTINCT resume),{},{},count(*) FILTER(WHERE invited)
+      FROM selected",Dimension::Source.initial_page(),Dimension::Resume.initial_page());
+    db.query_row(&sql, f.args(), |row| {
+        let groups = |col| {
+            serde_json::from_str(&row.get::<_, String>(col)?)
+                .map_err(|_| rusqlite::Error::InvalidQuery)
+        };
+        let counts = [
+            row.get(0)?,
+            row.get(1)?,
+            row.get(2)?,
+            row.get(3)?,
+            row.get(4)?,
+        ];
+        Ok(Report {
+            counts,
+            overlap: [row.get(15)?, row.get(5)?, row.get(6)?, counts[4]],
+            open: row.get(7)?,
+            rejected: row.get(8)?,
+            withdrawn: row.get(9)?,
+            silent: row.get(10)?,
+            source_total: row.get(11)?,
+            resume_total: row.get(12)?,
+            sources: groups(13)?,
+            resumes: groups(14)?,
+        })
+    })
+}
+
+fn groups(
+    db: &Connection,
+    f: &Filter,
+    dimension: Dimension,
+    offset: u32,
+) -> rusqlite::Result<Vec<Group>> {
+    let mut stmt = db.prepare(&format!("{COHORT} {}", dimension.query(true)))?;
+    let rows = stmt.query_map(
+        params![f.from, f.until, f.source, f.resume, offset],
+        |row| {
+            Ok(Group {
+                name: row.get(0)?,
+                count: row.get(1)?,
+                offers: row.get(2)?,
+                invited: row.get(3)?,
+            })
+        },
+    )?;
+    rows.collect()
+}
+
+#[tauri::command]
+pub async fn funnel_groups(
+    db: State<'_, Database>,
+    filter: Filter,
+    dimension: Dimension,
+    offset: u32,
+) -> Result<Vec<Group>, String> {
+    crate::db_tasks::run_db(db, move |conn| groups(conn, &filter, dimension, offset)).await
 }
 
 #[derive(Serialize)]
@@ -200,4 +256,46 @@ fn reversed_events_are_not_forward_transitions() {
     let report = calculate(&db, &Filter::default()).unwrap();
     assert_eq!(report.counts, [1, 1, 1, 1, 0]);
     assert_eq!(report.overlap, [1, 0, 0, 0]);
+}
+
+#[test]
+fn pages_all_groups_in_stable_count_name_order_without_inflating_totals() {
+    let mut db = Connection::open_in_memory().unwrap();
+    crate::migrate(&mut db).unwrap();
+    db.execute_batch("WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<46)
+       INSERT INTO applications(company,position,source,resume,applied_on)
+       SELECT 'Test','Role',printf('Src %02d',n),'CV','2026-04-01' FROM seq;
+       INSERT INTO applications(company,position,source,resume,applied_on) VALUES('X','Y','Src 42','CV','2026-04-02'),('X','Y','','','2026-04-02');").unwrap();
+    let f = Filter::default();
+    let r = calculate(&db, &f).unwrap();
+    assert_eq!(r.counts[0], 48);
+    assert_eq!(milestone_counts(&db).unwrap(), r.counts);
+    assert_eq!(r.source_total, 47);
+    assert_eq!(r.resume_total, 2);
+    assert_eq!(r.sources.len(), 20);
+    assert_eq!(r.sources[0].name, "Src 42");
+    assert_eq!(r.sources[1].name, "");
+    let mut names = r.sources.into_iter().map(|g| g.name).collect::<Vec<_>>();
+    names.extend(
+        groups(&db, &f, Dimension::Source, 20)
+            .unwrap()
+            .into_iter()
+            .map(|g| g.name),
+    );
+    let last = groups(&db, &f, Dimension::Source, 40).unwrap();
+    assert_eq!(last.len(), 7);
+    names.extend(last.into_iter().map(|g| g.name));
+    let mut expected = vec!["Src 42".to_owned(), String::new()];
+    expected.extend((1..=46).filter(|n| *n != 42).map(|n| format!("Src {n:02}")));
+    assert_eq!(names, expected);
+    assert!(groups(&db, &f, Dimension::Source, 47).unwrap().is_empty());
+    let limited = Filter {
+        resume: Some("CV".into()),
+        ..f
+    };
+    assert_eq!(calculate(&db, &limited).unwrap().source_total, 46);
+    assert_eq!(
+        groups(&db, &limited, Dimension::Resume, 0).unwrap()[0].count,
+        47
+    );
 }

@@ -1,14 +1,17 @@
 import assert from 'node:assert/strict'
-import { chromium } from 'playwright'
+import { readFile } from 'node:fs/promises'
+import { chromium, webkit } from 'playwright'
 
-const browser=await chromium.launch()
+const engine=process.env.OFFERSTEPS_WEBKIT==='1'?webkit:chromium
+const browser=await engine.launch()
 try {
   for(const language of ['en','ru']){
     const page=await browser.newPage({viewport:{width:860,height:710},locale:language})
     const errors=[];page.on('pageerror',e=>errors.push(e.message))
-    await page.route('https://offersteps.test/**',route=>{
+    await page.route('https://offersteps.test/**',async route=>{
       const path=new URL(route.request().url()).pathname
-      return route.fulfill({path:'dist'+(path==='/'?'/index.html':path)})
+      const file=path==='/'?'/index.html':path
+      return route.fulfill({body:await readFile('dist'+file),contentType:file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':'text/html'})
     })
     await page.addInitScript(({language})=>{
       localStorage.setItem('offersteps.language',language)
@@ -34,7 +37,15 @@ try {
         if(command==='insight_members')return Array.from({length:args.offset?3:31},(_,i)=>[args.offset+i+1,'Synthetic company '+(args.offset+i+1),'Engineer','2026-03-01'])
         if(command==='application')return item
         if(command==='list')return {items:[],total:0}
-        if(command==='funnel')return {counts:[0,0,0,0,0],overlap:[0,0,0,0],sources:[],resumes:[],open:0,rejected:0,withdrawn:0,silent:0}
+        if(command==='funnel'){
+          const names=args.filter.source?[args.filter.source]:Array.from({length:20},(_,i)=>'Source '+i)
+          return {counts:[21,0,0,0,0],overlap:[0,0,0,0],sources:names.map(name=>({name,count:1,invited:0,offers:0})),resumes:[],
+            source_total:args.filter.source?1:21,resume_total:0,open:21,rejected:0,withdrawn:0,silent:0}
+        }
+        if(command==='funnel_groups'){
+          if(window.__calls.filter(([c])=>c==='funnel_groups').length===1)throw new Error('synthetic group failure')
+          return [{name:'Last source',count:1,invited:0,offers:0}]
+        }
         if(command==='stages')return null
         if(command==='dashboard')return {active:0,offers:0,awaiting:0,activity:[],upcoming:[],recent:[]}
         return []
@@ -42,6 +53,15 @@ try {
     },{language})
     await page.goto('https://offersteps.test/');await page.locator('#analytics').click()
     const root=page.locator('.insights'),dialog=root.locator('dialog')
+    const sources=page.locator('.funnel .report details').first(),more=sources.locator(':scope>button')
+    await more.click();await more.filter({hasText:language==='en'?'Retry':'Повторить'}).click()
+    await sources.getByRole('button',{name:'Last source',exact:true}).waitFor()
+    assert.equal(await sources.locator('tbody tr').count(),21)
+    assert(await more.isHidden())
+    await sources.getByRole('button',{name:'Last source',exact:true}).click()
+    await page.locator('.funnel .chips').getByRole('button',{name:/Last source/}).waitFor()
+    assert(await page.evaluate(()=>window.__calls.some(([cmd,a])=>cmd==='funnel_groups'&&a.offset===20&&a.dimension==='source')))
+    await page.locator('.funnel header button').click()
     await root.locator('.ins-kpis button').first().click();await dialog.locator('.ins-members button').first().waitFor()
     assert.equal(await dialog.locator('.ins-members button').count(),30)
     await dialog.locator(':scope>button').click()

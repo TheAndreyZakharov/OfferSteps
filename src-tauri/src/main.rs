@@ -103,6 +103,7 @@ fn main() {
             stages::stages,
             funnel::funnel,
             funnel::funnel_members,
+            funnel::funnel_groups,
             analytics::reports::insights,
             analytics::reports::insight_members,
             analytics::metrics
