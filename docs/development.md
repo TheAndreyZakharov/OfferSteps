@@ -19,10 +19,13 @@ npm run tauri -- build --bundles app
 codesign --verify --deep --strict src-tauri/target/release/bundle/macos/OfferSteps.app
 ```
 
-Development and release builds currently share the same local database.
-On macOS its path is
+The default hot-reload command uses the production identifier and normal
+local database. On macOS its path is
 `~/Library/Application Support/com.theandreyzakharov.offersteps/offersteps.sqlite3`.
-Use synthetic data for development. For automated storage tests run
+For synthetic data, use `npm run build:dev` and open
+`dev/OfferSteps DEV.app` instead. This dedicated arm64 app uses a separate
+identifier and persistent local profile; it never shares the normal database.
+See the [DEV guide](../dev/). For automated storage tests run
 `cargo test --manifest-path src-tauri/Cargo.toml` with in-memory fixtures.
 
 ## Editor checks

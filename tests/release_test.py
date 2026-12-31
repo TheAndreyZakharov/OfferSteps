@@ -223,5 +223,40 @@ class ReleaseTests(unittest.TestCase):
                 self.assertEqual(list(output.iterdir()), [])
 
 
+class DevBuildTests(unittest.TestCase):
+    def test_provenance_requires_a_full_source_sha(self):
+        dev_spec = importlib.util.spec_from_file_location("dev_app", Path(__file__).resolve().parents[1] / "scripts/dev-app.py")
+        dev = importlib.util.module_from_spec(dev_spec)
+        dev_spec.loader.exec_module(dev)
+        meta = dev.metadata(VERSION, SOURCE)
+        self.assertEqual(meta["identifier"], "com.theandreyzakharov.offersteps.dev")
+        self.assertEqual(meta["feature"], "demo")
+        with self.assertRaises(ValueError):
+            dev.metadata(VERSION, SOURCE[:12])
+
+    @unittest.skipUnless(__import__("sys").platform == "darwin", "Darwin atomic exchange")
+    def test_dev_directory_swap_and_no_overwrite(self):
+        dev_spec = importlib.util.spec_from_file_location("dev_app", Path(__file__).resolve().parents[1] / "scripts/dev-app.py")
+        dev = importlib.util.module_from_spec(dev_spec)
+        dev_spec.loader.exec_module(dev)
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "candidate.app"
+            dest = root / "existing.app"
+            source.mkdir()
+            dest.mkdir()
+            (source / "new").write_text("new")
+            (dest / "old").write_text("old")
+            with self.assertRaises(OSError):
+                dev.rename_atomic(source, dest)
+            self.assertTrue((source / "new").exists())
+            self.assertTrue((dest / "old").exists())
+            dev.rename_atomic(source, dest, swap=True)
+            self.assertTrue((source / "old").exists())
+            self.assertTrue((dest / "new").exists())
+            dev.rename_atomic(source, root / "archive.app")
+            self.assertTrue((root / "archive.app/old").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

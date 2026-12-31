@@ -193,6 +193,8 @@ def verify_app(app, version):
     with (app / "Contents/Info.plist").open("rb") as stream:
         meta = plistlib.load(stream)
     require(meta["CFBundleIdentifier"] == "com.theandreyzakharov.offersteps", "Not production app")
+    require(not (app / "Contents/Resources/OFFERSTEPS_DEV_BUILD.json").exists(),
+            "DEV resources in production app")
     require(meta["CFBundleShortVersionString"] == version, "App version mismatch")
     binary = app / "Contents/MacOS/offersteps"
     require(set(output("lipo", "-archs", str(binary)).split()) == {"arm64"}, "Not an Apple silicon Mac binary")
@@ -478,9 +480,10 @@ def fetch(run_id):
             print(f"Verified and published all three platforms locally: {releases / 'latest'}")
 
 
-def start():
+def start(expected=None):
     local_arm_mac()
     version, source = current()
+    require(expected is None or expected == (version, source), "Source changed since DEV build")
     clean_source(version, source)
     require(output("git", "-C", str(ROOT), "branch", "--show-current") == "main", "Use main")
     info = github(f"repos/{REPO}")

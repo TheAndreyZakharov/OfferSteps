@@ -20,6 +20,9 @@ the exact same clean source commit:
 | Linux x64 (GitHub) | AppImage, DEB and RPM | All three packages |
 
 Intel Macs are not a release target. No GitHub macOS runner is used.
+To rebuild the isolated local DEV app first, use `npm run build:everything`
+from the same clean commit. See the [DEV guide](../dev/). The DEV bundle and
+synthetic data are excluded from public distributable packages.
 The command prints the workflow URL/run ID before the local build, waits for
 both remote jobs, downloads their verified artifact, combines it with the
 matching signed local app, and updates `releases/latest/` atomically.
