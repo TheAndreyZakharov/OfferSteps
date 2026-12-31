@@ -13,7 +13,9 @@ import { detailsEditor, type Details } from './details'
 import { analytics } from './analytics'
 import { invoke } from '@tauri-apps/api/core'
 import logo from '../assets/offersteps.svg'
+import { destinations, groups, icon, navigation } from './workspace'
 import './style.css'
+import './workspace.css'
 
 type Item = { id:number|null, archived:boolean, company:string, position:string, status:string, notes:string, details:Details }
 const stages:Record<string,string> = {
@@ -25,21 +27,24 @@ const stages:Record<string,string> = {
   closed:'Закрыта'
 }
 document.body.innerHTML = `
-<aside><strong><img src="${logo}" width="32" alt="">OfferSteps</strong>
-<nav><button id="dashboard">Обзор</button><button id="active">Вакансии</button><button id="board">Доска</button><button id="calendar">Календарь</button><button id="reminders">Напоминания</button><button id="companies">Компании</button><button id="offers">Офферы</button><button id="timeline">История</button><button id="archive">Архив</button><button id="analytics">Аналитика</button><button id="backups">Данные</button></nav>
-<small>● &nbsp; Данные на устройстве</small></aside>
-<main>
-<header><h1></h1><button class="primary" id="add">＋ Вакансия</button></header>
+<a class="skip" href="#workspace">К содержимому</a>
+<div class="window-space" data-tauri-drag-region aria-hidden="true"></div>
+<aside><div class="brand"><img src="${logo}" width="34" height="34" alt=""><b>OfferSteps</b></div>
+<nav aria-label="Навигация">${navigation()}</nav>
+<div class="sidebar-foot">${icon('shield')}<span>Данные на устройстве</span></div></aside>
+<main id="workspace" tabindex="-1">
+<header class="page-head"><div class="page-heading"><p class="eyebrow"></p><div class="title-line"><h1 id="view-title"></h1><span id="record-count" hidden></span></div><p class="subtitle"></p></div>
+<button class="primary" id="add" title="Новая вакансия">${icon('plus')}<span>Вакансия</span></button></header>
 <div class="tools">
-<input id="search" type="search" placeholder="Поиск по вакансиям и заметкам" aria-label="Поиск">
+<label class="search-box">${icon('search')}<input id="search" type="search" placeholder="Поиск по вакансиям и заметкам" aria-label="Поиск"></label>
 <select id="filter" aria-label="Статус"><option value="">Все статусы</option></select>
 <select id="sort" aria-label="Сортировка"><option value="newest">Сначала новые</option><option value="oldest">Сначала старые</option><option value="company">По компании</option><option value="position">По должности</option><option value="rating">По оценке</option><option value="applied_on">По дате отклика</option><optgroup label="Группировка"><option value="group_company">Компании</option><option value="group_status">Статусы</option><option value="group_source">Источники</option></optgroup></select>
 </div>
-<section></section>
-<footer><button id="prev">← Назад</button><span></span><button id="next">Далее →</button></footer>
+<section id="view" aria-labelledby="view-title"></section>
+<footer id="pager" hidden><button id="prev">← Назад</button><span></span><button id="next">Далее →</button></footer>
 </main>
-<dialog id="editor"><form>
-<header><h2></h2><button type="button" id="cancel" aria-label="Закрыть">✕</button></header>
+<dialog id="editor" aria-labelledby="editor-title"><form>
+<header><h2 id="editor-title"></h2><button type="button" id="cancel" aria-label="Закрыть">✕</button></header>
 <label>Компания<input id="company" required autofocus pattern=".*\\S.*"></label>
 <label>Должность<input id="position" required pattern=".*\\S.*"></label>
 <label>Статус<select id="status"></select></label>
@@ -54,6 +59,7 @@ document.body.innerHTML = `
 </form></dialog>`
 const el = <T extends HTMLElement = HTMLElement>(selector:string) => document.querySelector<T>(selector)!
 const button = (id:string) => el<HTMLButtonElement>('#'+id)
+if (/Mac/.test(navigator.platform) && '__TAURI_INTERNALS__' in window) document.documentElement.dataset.platform='mac'
 const steps = stageEditor(el<HTMLDetailsElement>("#steps"))
 const editor = detailsEditor(el('#details'))
 const modal = el<HTMLDialogElement>('#editor')
@@ -116,31 +122,31 @@ function edit(item:Item={id:null,archived:false,company:'',position:'',status:'s
 }
 async function load(){
   const seq=++request
-  for(const btn of document.querySelectorAll<HTMLButtonElement>('nav button'))btn.ariaPressed='false'
+  present(archived?'archive':'active')
   el('.tools').hidden=false
-  el('h1').textContent=archived?'Архив':'Вакансии'
-  button('active').ariaPressed=String(!archived)
-  button('archive').ariaPressed=String(archived)
-  const panel=el('section')
+  const panel=el('#view')
+  panel.setAttribute('aria-busy','true')
+  button('prev').disabled=button('next').disabled=true
   try{
     filter.hidden=false
     const {items:rows,total}=await invoke<{items:Summary[],total:number}>('list',{filter:{
       offset,archived,status:filter.value,query:search.value,sort:sort.value
     }})
     if(seq!==request)return
-    el('h1').textContent+=' · '+total
+    el('#record-count').textContent=String(total)
+    el('#record-count').hidden=false
     if(!rows.length && offset){offset=Math.max(0,Math.floor((total-1)/100)*100);void load();return}
-    el('main footer').hidden=total<=100
-    el('main footer span').textContent=String(offset/100+1)
+    el('#pager').hidden=total<=100
+    el('#pager span').textContent=String(offset/100+1)
     button('prev').disabled=!offset
     button('next').disabled=offset+rows.length>=total
     if(!rows.length){
       if(search.value.trim()||filter.value){
-        panel.innerHTML='<article>Ничего не найдено<p><button>Сбросить фильтры</button></p></article>'
+        panel.innerHTML=emptyState('search','Ничего не найдено','Попробуйте другой запрос или сбросьте фильтры.','Сбросить фильтры')
         el('article button').onclick=()=>{search.value=filter.value='';refresh()}
         return
       }
-      panel.innerHTML=archived?'<article>Архив пуст</article>':'<article><h2>Добавьте первую вакансию</h2>Для начала достаточно компании и должности.<p><button>Добавить вакансию</button></p></article>'
+      panel.innerHTML=archived?emptyState('archive','Архив пуст','Здесь будут вакансии, которые вы перенесёте в архив.'):emptyState('active','Добавьте первую вакансию','Для начала достаточно компании и должности.','Добавить вакансию')
       if(!archived) el('article button').onclick=()=>edit()
       return
     }
@@ -151,7 +157,12 @@ async function load(){
       await load()
       if(request===seq+1)panel.querySelector('.table-scroll')?.scrollTo(scrollLeft,scrollTop)
     }))
-  }catch{if(seq===request)panel.textContent='Не удалось загрузить вакансии. Откройте приложение OfferSteps.'}
+  }catch{
+    if(seq!==request)return
+    el('#pager').hidden=true
+    panel.innerHTML=emptyState('active','Не удалось загрузить вакансии','Проверьте, что OfferSteps запущен как приложение.','Повторить')
+    panel.querySelector('button')!.onclick=refresh
+  }finally{if(seq===request)panel.removeAttribute('aria-busy')}
 }
 async function openApplication(id:number,showSteps=false){
   const seq=request
@@ -172,12 +183,30 @@ const directory=companies(events,openApplication)
 const kanban=board(stages,openApplication)
 const schedule=calendar(openApplication,tasks.open)
 const report=funnel(openApplication)
-function showPage(page:string,title:string){
+function emptyState(symbol:string,title:string,description:string,action=''){
+  // Every argument is a static interface string, never a database value.
+  return `<article class="blank"><div class="blank-mark">${icon(symbol)}</div><h2>${title}</h2><p>${description}</p>${action?`<button>${action}</button>`:''}</article>`
+}
+function present(page:string){
+  const [title,subtitle]=destinations[page]
+  for(const btn of document.querySelectorAll<HTMLButtonElement>('nav button')){
+    const active=btn.id===page
+    btn.ariaPressed=String(active)
+    if(active)btn.setAttribute('aria-current','page')
+    else btn.removeAttribute('aria-current')
+  }
+  el('h1').textContent=title
+  el('.eyebrow').textContent=groups.find(([,ids])=>ids.includes(page))?.[0]??''
+  el('.subtitle').textContent=subtitle
+  el('#record-count').hidden=true
+  if(document.body.dataset.view!==page){document.body.dataset.view=page;window.scrollTo(0,0)}
+}
+function showPage(page:string,_title:string){
   clearTimeout(timer)
   const seq=++request
-  for(const btn of document.querySelectorAll<HTMLButtonElement>('nav button'))btn.ariaPressed=String(btn.id===page)
-  el('h1').textContent=title
-  el('.tools').hidden=el('main footer').hidden=true
+  present(page)
+  el('#view').removeAttribute('aria-busy')
+  el('.tools').hidden=el('#pager').hidden=true
   return seq
 }
 button('dashboard').onclick=async()=>{
@@ -257,6 +286,8 @@ let pending=false
 async function update(deleting:boolean){
   if(pending)return
   pending=true
+  modal.inert=true
+  modal.setAttribute('aria-busy','true')
   try{
     if(deleting)await invoke('remove',{id:current})
     else{
@@ -279,11 +310,18 @@ async function update(deleting:boolean){
     else if(schedule.root.isConnected)await schedule.refresh()
     else await load()
   }catch{alert('Не удалось записать изменения. Попробуйте ещё раз.')}
-  finally{pending=false}
+  finally{pending=false;modal.inert=false;modal.removeAttribute('aria-busy')}
 }
+modal.oncancel=e=>{if(pending)e.preventDefault()}
 button('delete').onclick=()=>{if(confirm('Удалить вакансию вместе с историей?')) void update(true)}
 el('#editor form').onsubmit=e=>{e.preventDefault();void update(false)}
 window.onkeydown=e=>{
-  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='n'&&!document.querySelector('dialog[open]')&&!button('add').disabled){e.preventDefault();edit()}
+  if(e.isComposing||e.altKey||document.querySelector('dialog[open]')||button('add').disabled)return
+  if(!e.metaKey&&!e.ctrlKey)return
+  if(e.code==='KeyN'){e.preventDefault();edit()}
+  if(e.code==='KeyF'){
+    const input=el('#workspace').querySelector<HTMLInputElement>('input[type=search]:not([hidden])')
+    if(input&&input.getClientRects().length){e.preventDefault();input.focus();input.select()}
+  }
 }
 void load()
