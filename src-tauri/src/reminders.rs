@@ -1,7 +1,13 @@
 use crate::{applications::with_db, Database};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
-use std::{sync::mpsc, time::Duration};
+use std::{
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc,
+    },
+    time::Duration,
+};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_notification::NotificationExt;
 
@@ -144,57 +150,84 @@ fn tick(db: &mut Connection, now: &str) -> rusqlite::Result<(u32, Option<u64>)> 
     Ok((fired as u32, delay))
 }
 
-pub struct Wake(mpsc::SyncSender<()>);
+pub struct Wake {
+    signal: mpsc::SyncSender<()>,
+    running: Arc<AtomicBool>,
+    #[cfg(target_os = "macos")]
+    pending: Arc<AtomicBool>,
+}
 impl Wake {
     pub fn notify(&self) {
-        let _ = self.0.try_send(());
+        let _ = self.signal.try_send(());
+    }
+    pub fn stop(&self) {
+        self.running.store(false, Ordering::Release);
+        self.notify();
+    }
+    #[cfg(target_os = "macos")]
+    pub fn keep_window(&self) -> bool {
+        self.pending.load(Ordering::Acquire)
     }
 }
 
 pub fn start(app: AppHandle, db: &Connection) {
     let (send, receive) = mpsc::sync_channel(1);
-    app.manage(Wake(send.clone()));
+    let running = Arc::new(AtomicBool::new(true));
+    let pending = Arc::new(AtomicBool::new(true));
+    app.manage(Wake {
+        signal: send.clone(),
+        running: running.clone(),
+        #[cfg(target_os = "macos")]
+        pending: pending.clone(),
+    });
+    let dirty = pending.clone();
     db.update_hook(Some(move |_, _: &str, table: &str, _| {
         if matches!(
             table,
             "applications" | "reminders" | "stage_versions" | "offers"
         ) {
+            // Until the worker recomputes, closing should hide rather than miss an alert.
+            dirty.store(true, Ordering::Release);
             let _ = send.try_send(());
         }
     }));
-    std::thread::spawn(move || loop {
-        let result = (|| -> rusqlite::Result<_> {
-            let state = app.state::<Database>();
-            let mut db = state.lock().map_err(|_| rusqlite::Error::InvalidQuery)?;
-            let now: String = db.query_row(
-                "SELECT strftime('%Y-%m-%dT%H:%M:%S','now','localtime')",
-                [],
-                |r| r.get(0),
-            )?;
-            tick(&mut db, &now)
-        })();
-        let (count, delay) = result.unwrap_or((0, Some(60)));
-        if count > 0 {
-            let _ = app
-                .notification()
-                .builder()
-                .title("OfferSteps")
-                .body(format!("Напоминания к выполнению · {count}"))
-                .show();
-            let _ = app.emit("reminders-due", count);
-        }
-        match delay {
-            Some(seconds) => {
-                if matches!(
-                    receive.recv_timeout(Duration::from_secs(seconds)),
-                    Err(mpsc::RecvTimeoutError::Disconnected)
-                ) {
-                    break;
-                }
+    std::thread::spawn(move || {
+        while running.load(Ordering::Acquire) {
+            let result = (|| -> rusqlite::Result<_> {
+                let state = app.state::<Database>();
+                let mut db = state.lock().map_err(|_| rusqlite::Error::InvalidQuery)?;
+                let now: String = db.query_row(
+                    "SELECT strftime('%Y-%m-%dT%H:%M:%S','now','localtime')",
+                    [],
+                    |r| r.get(0),
+                )?;
+                let result = tick(&mut db, &now)?;
+                pending.store(result.1.is_some(), Ordering::Release);
+                Ok(result)
+            })();
+            let (count, delay) = result.unwrap_or((0, Some(60)));
+            if count > 0 {
+                let _ = app
+                    .notification()
+                    .builder()
+                    .title("OfferSteps")
+                    .body(format!("🔔 {count}"))
+                    .show();
+                let _ = app.emit("reminders-due", count);
             }
-            None => {
-                if receive.recv().is_err() {
-                    break;
+            match delay {
+                Some(seconds) => {
+                    if matches!(
+                        receive.recv_timeout(Duration::from_secs(seconds)),
+                        Err(mpsc::RecvTimeoutError::Disconnected)
+                    ) {
+                        break;
+                    }
+                }
+                None => {
+                    if receive.recv().is_err() {
+                        break;
+                    }
                 }
             }
         }

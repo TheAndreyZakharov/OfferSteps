@@ -105,30 +105,41 @@ fn main() {
             analytics::reports::insight_members,
             analytics::metrics
         ])
-        .on_window_event(|window,event|{
-            #[cfg(target_os="macos")]
-            if let tauri::WindowEvent::CloseRequested{api,..}=event{
-                let state=window.state::<Database>();
-                let pending=state.lock().ok().and_then(|db|db.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM visible_reminders WHERE notified=0 AND done=0)",[],|r|r.get::<_,bool>(0)).ok()).unwrap_or(false);
-                if pending&&window.hide().is_ok(){api.prevent_close();}
+        .on_window_event(|window, event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                let pending = window
+                    .try_state::<reminders::Wake>()
+                    .is_some_and(|wake| wake.keep_window());
+                if pending && window.hide().is_ok() {
+                    api.prevent_close();
+                }
             }
-            if matches!(event,tauri::WindowEvent::Focused(true)){
-                if let Some(wake)=window.try_state::<reminders::Wake>(){wake.notify();}
+            if matches!(event, tauri::WindowEvent::Focused(true)) {
+                if let Some(wake) = window.try_state::<reminders::Wake>() {
+                    wake.notify();
+                }
             }
         })
         .build(tauri::generate_context!())
         .expect("Cannot start OfferSteps")
-        .run(|app,event|{
-            #[cfg(target_os="macos")]
-            if let tauri::RunEvent::Reopen{..}=event{
-                if let Some(window)=app.get_webview_window("main"){
-                    let _=window.show();
-                    let _=window.set_focus();
+        .run(|app, event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = event {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.show();
+                    let _ = window.set_focus();
                 }
             }
-            if matches!(event,tauri::RunEvent::Resumed){
-                if let Some(wake)=app.try_state::<reminders::Wake>(){wake.notify();}
+            if matches!(event, tauri::RunEvent::Exit) {
+                if let Some(wake) = app.try_state::<reminders::Wake>() {
+                    wake.stop();
+                }
+            }
+            if matches!(event, tauri::RunEvent::Resumed) {
+                if let Some(wake) = app.try_state::<reminders::Wake>() {
+                    wake.notify();
+                }
             }
         });
 }
