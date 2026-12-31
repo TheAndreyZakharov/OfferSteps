@@ -3,7 +3,7 @@ import { chromium } from 'playwright'
 
 const browser = await chromium.launch()
 try {
-  const page = await browser.newPage({ viewport: {width:780,height:520} })
+  const page = await browser.newPage({ locale:"ru-RU", viewport: {width:780,height:520} })
   page.setDefaultTimeout(4500)
   const checkLayout=async name=>{
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),name)
@@ -268,6 +268,20 @@ try {
   await page.waitForSelector('.task-editor[open]')
   assert.equal(await page.inputValue('.task-editor [name=due]'),'2027-01-01T12:00')
   await page.click('.task-editor header button')
+  await page.getByRole('button',{name:'EN',exact:true}).click()
+  await page.getByRole('heading',{name:'Applications',exact:true}).waitFor()
+  assert.equal(await page.locator('html').getAttribute('lang'),'en')
+  await page.locator('#add').click()
+  await page.getByRole('heading',{name:'New application'}).waitFor()
+  await page.locator('#company').fill('Новый этап')
+  await page.locator('#position').fill('Сохранена')
+  await page.click('#editor .primary')
+  await page.getByRole('button',{name:'Новый этап',exact:true}).waitFor()
+  assert.equal(await page.locator('.status-cell span').textContent(),'Saved')
+  for(const [id,title] of [['calendar','Calendar'],['reminders','Reminders'],['offers','Offers'],['timeline','Timeline'],['analytics','Analytics'],['dashboard','Overview']]){
+    await page.click('#'+id)
+    await page.getByRole('heading',{name:title,exact:true}).waitFor()
+  }
   assert.deepEqual(errors,[])
   console.log('Editor checks passed')
 } finally {

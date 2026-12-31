@@ -1,3 +1,4 @@
+import { t, language } from './locale'
 import { invoke } from '@tauri-apps/api/core'
 
 type Entry = {
@@ -7,7 +8,7 @@ type Entry = {
 type Mode = 'month'|'week'|'day'
 const localDate = (date:Date) => [date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-')
 const shift = (date:Date,n:number) => new Date(date.getFullYear(),date.getMonth(),date.getDate()+n)
-const format = (date:Date,options:Intl.DateTimeFormatOptions) => date.toLocaleDateString('ru',options)
+const format = (date:Date,options:Intl.DateTimeFormatOptions) => date.toLocaleDateString(language,options)
 const weekday = (date:Date) => (date.getDay()+6)%7
 
 export function calendar(open:(id:number,steps:boolean)=>Promise<void>,reminder:(id:number)=>void){
@@ -18,9 +19,9 @@ export function calendar(open:(id:number,steps:boolean)=>Promise<void>,reminder:
   root.className='calendar'
   root.innerHTML=`
     <header>
-      <div><button aria-label="Назад">‹</button><button>Сегодня</button><button aria-label="Вперёд">›</button></div>
+      <div><button aria-label="${t("Назад")}">‹</button><button>${t("Сегодня")}</button><button aria-label="${t("Вперёд")}">›</button></div>
       <b aria-live="polite"></b>
-      <select aria-label="Период"><option value="month">Месяц</option><option value="week">Неделя</option><option value="day">День</option></select>
+      <select aria-label="${t("Период")}"><option value="month">${t("Месяц")}</option><option value="week">${t("Неделя")}</option><option value="day">${t("День")}</option></select>
     </header>
     <div class="dates"></div><div class="agenda"></div>`
   const select=root.querySelector('select')!
@@ -50,12 +51,12 @@ export function calendar(open:(id:number,steps:boolean)=>Promise<void>,reminder:
       ?[start,shift(end,-1)].map(d=>format(d,{day:'numeric',month:'short'})).join(' – ')
       :format(focus,{day:mode==='day'?'numeric':undefined,month:'long',year:'numeric'})
     dates.replaceChildren()
-    agenda.textContent='Загрузка…'
+    agenda.textContent=t("Загрузка…")
     let entries:Entry[]
     try{
       entries=await invoke<Entry[]>('schedule',{start:localDate(start),end:localDate(end)})
     }catch{
-      if(seq===revision)agenda.textContent='Не удалось загрузить расписание'
+      if(seq===revision)agenda.textContent=t("Не удалось загрузить расписание")
       return
     }
     if(seq!==revision)return
@@ -67,7 +68,7 @@ export function calendar(open:(id:number,steps:boolean)=>Promise<void>,reminder:
     }
     dates.hidden=mode==='day'
     if(mode!=='day'){
-      for(const name of ['Пн','Вт','Ср','Чт','Пт','Сб','Вс']){
+      for(const name of [t("Пн"),t("Вт"),t("Ср"),t("Чт"),t("Пт"),t("Сб"),t("Вс")]){
         const label=document.createElement('span')
         label.textContent=name
         dates.append(label)
@@ -78,7 +79,7 @@ export function calendar(open:(id:number,steps:boolean)=>Promise<void>,reminder:
         const count=grouped.get(day)?.length??0
         const btn=document.createElement('button')
         btn.textContent=String(date.getDate())
-        btn.ariaLabel=day+' · событий '+count
+        btn.ariaLabel=day+` ${t("· событий")} `+count
         btn.ariaPressed=String(day===localDate(focus))
         if(day===localDate(new Date()))btn.setAttribute('aria-current','date')
         if(mode==='month'&&date.getMonth()!==focus.getMonth())btn.className='other'
@@ -99,16 +100,16 @@ export function calendar(open:(id:number,steps:boolean)=>Promise<void>,reminder:
     title.textContent=format(focus,{weekday:'long',day:'numeric',month:'long'})
     agenda.append(title)
     const selected=grouped.get(localDate(focus))??[]
-    if(!selected.length)agenda.append('Нет запланированных событий')
+    if(!selected.length)agenda.append(t("Нет запланированных событий"))
     for(const item of selected){
       const event=document.createElement('button')
       const time=document.createElement('time')
-      time.textContent=item.state==='deadline'?'Весь день':item.scheduled.slice(11,16)
+      time.textContent=item.state==='deadline'?t("Весь день"):item.scheduled.slice(11,16)
       const info=document.createElement('span')
       info.textContent=[item.name,item.company].filter(Boolean).join(' · ')
       const subtitle=document.createElement('small')
-      const state=({reminder:'Напоминание',passed:'Пройден',failed:'Не пройден',scheduled:'Назначен',pending:'В планах'} as Record<string,string>)[item.state]
-      subtitle.textContent=[item.position,state,item.minutes?item.minutes+' мин':''].filter(Boolean).join(' · ')
+      const state=({reminder:t("Напоминание"),passed:t("Пройден"),failed:t("Не пройден"),scheduled:t("Назначен"),pending:t("В планах")} as Record<string,string>)[item.state]
+      subtitle.textContent=[item.position,state,item.minutes?item.minutes+` ${t("мин")}`:''].filter(Boolean).join(' · ')
       info.append(subtitle)
       event.append(time,info)
       event.onclick=()=>item.state==='reminder'?reminder(item.id):void open(item.id,item.state!=='deadline')

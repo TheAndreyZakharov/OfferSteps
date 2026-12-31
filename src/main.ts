@@ -1,3 +1,4 @@
+import { t, language, setLanguage } from './locale'
 import {noteEditor} from './markdown'
 import { reminders } from './reminders'
 import { timeline } from './timeline'
@@ -20,52 +21,59 @@ import './workspace.css'
 
 type Item = { id:number|null, archived:boolean, company:string, position:string, status:string, notes:string, details:Details }
 const stages:Record<string,string> = {
-  saved:'Сохранена', applied:'Отклик отправлен', review:'На рассмотрении',
-  invited:'Приглашение', scheduled:'Интервью назначено', interviewed:'Интервью пройдено',
-  waiting:'Ожидание ответа', task:'Тестовое задание', negotiation:'Переговоры',
-  offer:'Получен оффер', accepted:'Оффер принят', declined:'Оффер отклонён',
-  rejected:'Отказ работодателя', withdrawn:'Отказ кандидата', silent:'Нет ответа',
-  closed:'Закрыта'
+  saved:t("Сохранена"), applied:t("Отклик отправлен"), review:t("На рассмотрении"),
+  invited:t("Приглашение"), scheduled:t("Интервью назначено"), interviewed:t("Интервью пройдено"),
+  waiting:t("Ожидание ответа"), task:t("Тестовое задание"), negotiation:t("Переговоры"),
+  offer:t("Получен оффер"), accepted:t("Оффер принят"), declined:t("Оффер отклонён"),
+  rejected:t("Отказ работодателя"), withdrawn:t("Отказ кандидата"), silent:t("Нет ответа"),
+  closed:t("Закрыта")
 }
+document.documentElement.lang=language
 document.body.innerHTML = `
-<a class="skip" href="#workspace">К содержимому</a>
+<a class="skip" href="#workspace">${t("К содержимому")}</a>
 <div class="window-space" data-tauri-drag-region aria-hidden="true"></div>
 <aside><div class="brand"><img src="${logo}" width="34" height="34" alt=""><b>OfferSteps</b></div>
-<nav aria-label="Навигация">${navigation()}</nav>
-<div class="sidebar-foot">${icon('shield')}<span>Данные на устройстве</span></div></aside>
+<nav aria-label="${t("Навигация")}">${navigation()}</nav>
+<div class="sidebar-locales" role="group" aria-label="Language / Язык"><button type="button" lang="ru" title="Русский" data-lang="ru">RU</button><button type="button" lang="en" title="English" data-lang="en">EN</button></div>
+<div class="sidebar-foot">${icon('shield')}<span>${t("Данные на устройстве")}</span></div></aside>
 <main id="workspace" tabindex="-1">
 <header class="page-head"><div class="page-heading"><p class="eyebrow"></p><div class="title-line"><h1 id="view-title"></h1><span id="record-count" hidden></span></div><p class="subtitle"></p></div>
-<button class="primary" id="add" title="Новая вакансия">${icon('plus')}<span>Вакансия</span></button></header>
+<button class="primary" id="add" title="${t("Новая вакансия")}">${icon('plus')}<span>${t("Вакансия")}</span></button></header>
 <div class="tools">
-<label class="search-box">${icon('search')}<input id="search" type="search" placeholder="Поиск по вакансиям и заметкам" aria-label="Поиск"></label>
-<select id="filter" aria-label="Статус"><option value="">Все статусы</option></select>
-<select id="sort" aria-label="Сортировка"><option value="newest">Сначала новые</option><option value="oldest">Сначала старые</option><option value="company">По компании</option><option value="position">По должности</option><option value="rating">По оценке</option><option value="applied_on">По дате отклика</option><optgroup label="Группировка"><option value="group_company">Компании</option><option value="group_status">Статусы</option><option value="group_source">Источники</option></optgroup></select>
+<label class="search-box">${icon('search')}<input id="search" type="search" placeholder="${t("Поиск по вакансиям и заметкам")}" aria-label="${t("Поиск")}"></label>
+<select id="filter" aria-label="${t("Статус")}"><option value="">${t("Все статусы")}</option></select>
+<select id="sort" aria-label="${t("Сортировка")}"><option value="newest">${t("Сначала новые")}</option><option value="oldest">${t("Сначала старые")}</option><option value="company">${t("По компании")}</option><option value="position">${t("По должности")}</option><option value="rating">${t("По оценке")}</option><option value="applied_on">${t("По дате отклика")}</option><optgroup label="${t("Группировка")}"><option value="group_company">${t("Компании")}</option><option value="group_status">${t("Статусы")}</option><option value="group_source">${t("Источники")}</option></optgroup></select>
 </div>
 <section id="view" aria-labelledby="view-title"></section>
-<footer id="pager" hidden><button id="prev">← Назад</button><span></span><button id="next">Далее →</button></footer>
+<footer id="pager" hidden><button id="prev">${t("← Назад")}</button><span></span><button id="next">${t("Далее →")}</button></footer>
 </main>
 <dialog id="editor" aria-labelledby="editor-title"><form>
-<header><h2 id="editor-title"></h2><button type="button" id="cancel" aria-label="Закрыть">✕</button></header>
-<label>Компания<input id="company" required autofocus pattern=".*\\S.*"></label>
-<label>Должность<input id="position" required pattern=".*\\S.*"></label>
-<label>Статус<select id="status"></select></label>
-<label class="archive-option" id="follow-up" hidden><input type="checkbox"> Предложить письмо через 24 часа после сохранения</label>
-<button type="button" id="remind">＋ Напоминание по вакансии</button>
-<label class="archive-option"><input type="checkbox" id="archived"> В архиве</label>
-<label>Заметки<textarea id="notes" rows="4"></textarea></label>
-<details id="steps"><summary>Этапы отбора</summary></details>
+<header><h2 id="editor-title"></h2><button type="button" id="cancel" aria-label="${t("Закрыть")}">✕</button></header>
+<label>${t("Компания")}<input id="company" required autofocus pattern=".*\\S.*"></label>
+<label>${t("Должность")}<input id="position" required pattern=".*\\S.*"></label>
+<label>${t("Статус")}<select id="status"></select></label>
+<label class="archive-option" id="follow-up" hidden><input type="checkbox"> ${t("Предложить письмо через 24 часа после сохранения")}</label>
+<button type="button" id="remind">${t("＋ Напоминание по вакансии")}</button>
+<label class="archive-option"><input type="checkbox" id="archived"> ${t("В архиве")}</label>
+<label>${t("Заметки")}<textarea id="notes" rows="4"></textarea></label>
+<details id="steps"><summary>${t("Этапы отбора")}</summary></details>
 <div id="details"></div>
-<details id="history"><summary>История статусов</summary><ol></ol></details>
-<footer><button type="button" id="delete">Удалить</button><button class="primary">Сохранить</button></footer>
+<details id="history"><summary>${t("История статусов")}</summary><ol></ol></details>
+<footer><button type="button" id="delete">${t("Удалить")}</button><button class="primary">${t("Сохранить")}</button></footer>
 </form></dialog>`
 const el = <T extends HTMLElement = HTMLElement>(selector:string) => document.querySelector<T>(selector)!
 const button = (id:string) => el<HTMLButtonElement>('#'+id)
 if (/Mac/.test(navigator.platform) && '__TAURI_INTERNALS__' in window) document.documentElement.dataset.platform='mac'
+for(const choice of document.querySelectorAll<HTMLButtonElement>('[data-lang]')){
+  const lang=choice.dataset.lang==='en'?'en':'ru'
+  choice.ariaPressed=String(language===lang)
+  choice.onclick=()=>setLanguage(lang)
+}
 const steps = stageEditor(el<HTMLDetailsElement>("#steps"))
 const editor = detailsEditor(el('#details'))
 const modal = el<HTMLDialogElement>('#editor')
 const archiveOption=el<HTMLInputElement>('#archived')
-const events:Record<string,string>={...stages,archived:'Перенесена в архив',restored:'Возвращена из архива'}
+const events:Record<string,string>={...stages,archived:t("Перенесена в архив"),restored:t("Возвращена из архива")}
 const status = el<HTMLSelectElement>('#status')
 const company = el<HTMLInputElement>('#company')
 const position = el<HTMLInputElement>('#position')
@@ -97,7 +105,7 @@ function edit(item:Item={id:null,archived:false,company:'',position:'',status:'s
   current=item.id
   editor.reset(item.details)
   void steps.reset(item.id)
-  el('#editor h2').textContent=current?'Карточка вакансии':'Новая вакансия'
+  el('#editor h2').textContent=current?t("Карточка вакансии"):t("Новая вакансия")
   company.value=item.company
   position.value=item.position
   resetNotePreview()
@@ -117,10 +125,10 @@ function edit(item:Item={id:null,archived:false,company:'',position:'',status:'s
     if(current!==item.id)return
     el('#history ol').replaceChildren(...rows.map(([time,key])=>{
       const li=document.createElement('li')
-      li.textContent=new Date(time*1000).toLocaleString('ru')+' · '+events[key]
+      li.textContent=new Date(time*1000).toLocaleString(language)+' · '+events[key]
       return li
     }))
-  }).catch(()=>el('#history ol').textContent='Ошибка загрузки истории')
+  }).catch(()=>el('#history ol').textContent=t("Ошибка загрузки истории"))
   modal.showModal()
 }
 async function load(){
@@ -145,11 +153,11 @@ async function load(){
     button('next').disabled=offset+rows.length>=total
     if(!rows.length){
       if(search.value.trim()||filter.value){
-        panel.innerHTML=emptyState('search','Ничего не найдено','Попробуйте другой запрос или сбросьте фильтры.','Сбросить фильтры')
+        panel.innerHTML=emptyState('search',t("Ничего не найдено"),t("Попробуйте другой запрос или сбросьте фильтры."),t("Сбросить фильтры"))
         el('article button').onclick=()=>{search.value=filter.value='';refresh()}
         return
       }
-      panel.innerHTML=archived?emptyState('archive','Архив пуст','Здесь будут вакансии, которые вы перенесёте в архив.'):emptyState('active','Добавьте первую вакансию','Для начала достаточно компании и должности.','Добавить вакансию')
+      panel.innerHTML=archived?emptyState('archive',t("Архив пуст"),t("Здесь будут вакансии, которые вы перенесёте в архив.")):emptyState('active',t("Добавьте первую вакансию"),t("Для начала достаточно компании и должности."),t("Добавить вакансию"))
       if(!archived) el('article button').onclick=()=>edit()
       return
     }
@@ -163,7 +171,7 @@ async function load(){
   }catch{
     if(seq!==request)return
     el('#pager').hidden=true
-    panel.innerHTML=emptyState('active','Не удалось загрузить вакансии','Проверьте, что OfferSteps запущен как приложение.','Повторить')
+    panel.innerHTML=emptyState('active',t("Не удалось загрузить вакансии"),t("Проверьте, что OfferSteps запущен как приложение."),t("Повторить"))
     panel.querySelector('button')!.onclick=refresh
   }finally{if(seq===request)panel.removeAttribute('aria-busy')}
 }
@@ -177,7 +185,7 @@ async function openApplication(id:number,showSteps=false){
       el<HTMLDetailsElement>('#steps').open=true
       el('#steps').scrollIntoView({block:'center'})
     }
-  }catch{if(seq===request)alert('Вакансия недоступна')}
+  }catch{if(seq===request)alert(t("Вакансия недоступна"))}
 }
 const tasks=reminders(openApplication,()=>button('reminders').click())
 const activity=timeline(events,openApplication)
@@ -213,53 +221,53 @@ function showPage(page:string,_title:string){
   return seq
 }
 button('dashboard').onclick=async()=>{
-  const seq=showPage('dashboard','Обзор')
+  const seq=showPage('dashboard',t("Обзор"))
   const panel=el('section')
-  panel.textContent='Загрузка…'
+  panel.textContent=t("Загрузка…")
   try{
     const view=await dashboard(events,openApplication,date=>{
       report.selectDay(date)
       button('analytics').click()
     },tasks.open)
     if(seq===request)panel.replaceChildren(view)
-  }catch{if(seq===request)panel.textContent='Не удалось загрузить обзор'}
+  }catch{if(seq===request)panel.textContent=t("Не удалось загрузить обзор")}
 }
 button('backups').onclick=()=>{
-  showPage('backups','Данные')
+  showPage('backups',t("Данные"))
   el('section').replaceChildren(backups())
 }
 button('reminders').onclick=()=>{
-  showPage('reminders','Напоминания')
+  showPage('reminders',t("Напоминания"))
   el('section').replaceChildren(tasks.root)
   void tasks.refresh()
 }
 button('timeline').onclick=()=>{
-  showPage('timeline','История')
+  showPage('timeline',t("История"))
   el('section').replaceChildren(activity.root)
   void activity.refresh()
 }
 button('offers').onclick=()=>{
-  showPage('offers','Офферы')
+  showPage('offers',t("Офферы"))
   el('section').replaceChildren(comparison.root)
   void comparison.refresh(true)
 }
 button('companies').onclick=()=>{
-  showPage('companies','Компании')
+  showPage('companies',t("Компании"))
   el('section').replaceChildren(directory.root)
   void directory.refresh()
 }
 button('board').onclick=()=>{
-  showPage('board','Доска')
+  showPage('board',t("Доска"))
   el('section').replaceChildren(kanban.root)
   void kanban.refresh()
 }
 button('calendar').onclick=()=>{
-  showPage('calendar','Календарь')
+  showPage('calendar',t("Календарь"))
   el('section').replaceChildren(schedule.root)
   void schedule.refresh()
 }
 button('analytics').onclick=async()=>{
-  const seq=showPage('analytics','Аналитика')
+  const seq=showPage('analytics',t("Аналитика"))
   const panel=el('section')
   const overview=elOrCreateOverview()
   panel.replaceChildren(report.root,overview)
@@ -267,14 +275,14 @@ button('analytics').onclick=async()=>{
   function elOrCreateOverview(){
     const details=document.createElement('details')
     details.className='overview'
-    details.innerHTML='<summary>Все вакансии за всё время</summary>'
+    details.innerHTML=`<summary>${t("Все вакансии за всё время")}</summary>`
     details.ontoggle=async()=>{
       if(!details.open||details.childElementCount>1)return
       details.ontoggle=null
       try{
         const view=await analytics()
         if(seq===request)details.append(view)
-      }catch{details.append('Не удалось загрузить статистику')}
+      }catch{details.append(t("Не удалось загрузить статистику"))}
     }
     return details
   }
@@ -312,11 +320,11 @@ async function update(deleting:boolean){
     else if(kanban.root.isConnected)await kanban.refresh()
     else if(schedule.root.isConnected)await schedule.refresh()
     else await load()
-  }catch{alert('Не удалось записать изменения. Попробуйте ещё раз.')}
+  }catch{alert(t("Не удалось записать изменения. Попробуйте ещё раз."))}
   finally{pending=false;modal.inert=false;modal.removeAttribute('aria-busy')}
 }
 modal.oncancel=e=>{if(pending)e.preventDefault()}
-button('delete').onclick=()=>{if(confirm('Удалить вакансию вместе с историей?')) void update(true)}
+button('delete').onclick=()=>{if(confirm(t("Удалить вакансию вместе с историей?"))) void update(true)}
 el('#editor form').onsubmit=e=>{e.preventDefault();void update(false)}
 window.onkeydown=e=>{
   if(e.isComposing||e.altKey||document.querySelector('dialog[open]')||button('add').disabled)return

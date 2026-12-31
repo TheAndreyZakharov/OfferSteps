@@ -1,3 +1,4 @@
+import { t, language } from './locale'
 import {invoke} from '@tauri-apps/api/core'
 
 type Activity={application:number,company:string,position:string,time:number,status:string|null,stages:string[]}
@@ -6,8 +7,8 @@ export function timeline(labels:Record<string,string>,open:(id:number,steps:bool
   let offset=0,revision=0,timer=0
   const root=document.createElement('div')
   root.className='timeline'
-  root.innerHTML=`<input type="search" aria-label="Компания или должность" placeholder="Компания или должность">
-    <div></div><footer><button>Новее</button><small></small><button>Раньше</button></footer>`
+  root.innerHTML=`<input type="search" aria-label="${t("Компания или должность")}" placeholder="${t("Компания или должность")}">
+    <div></div><footer><button>${t("Новее")}</button><small></small><button>${t("Раньше")}</button></footer>`
   const search=root.querySelector('input')!
   const content=root.querySelector('div')!
   const footer=root.querySelector('footer')!
@@ -26,11 +27,11 @@ export function timeline(labels:Record<string,string>,open:(id:number,steps:bool
       if(seq!==revision)return
       content.replaceChildren()
       if(!rows.length&&offset){offset-=50;void refresh();return}
-      if(!rows.length)content.textContent='Событий не найдено'
+      if(!rows.length)content.textContent=t("Событий не найдено")
       let last=''
       for(const event of rows.slice(0,50)){
         const when=new Date(event.time*1000)
-        const date=when.toLocaleDateString('ru',{year:'numeric',month:'long',day:'numeric'})
+        const date=when.toLocaleDateString(language,{year:'numeric',month:'long',day:'numeric'})
         if(date!==last){
           const day=document.createElement('h3')
           day.textContent=date
@@ -39,11 +40,11 @@ export function timeline(labels:Record<string,string>,open:(id:number,steps:bool
         }
         const button=document.createElement('button')
         const time=document.createElement('time')
-        time.textContent=when.toLocaleTimeString('ru',{hour:'2-digit',minute:'2-digit'})
+        time.textContent=when.toLocaleTimeString(language,{hour:'2-digit',minute:'2-digit'})
         const text=document.createElement('div')
         const detail=document.createElement('small')
         text.textContent=event.company+' · '+event.position
-        detail.textContent=event.status?labels[event.status]:event.stages.length?'Изменения этапов · '+event.stages.join(', '):'Изменён порядок этапов'
+        detail.textContent=event.status?labels[event.status]:event.stages.length?`${t("Изменения этапов ·")} `+event.stages.join(', '):t("Изменён порядок этапов")
         text.append(detail)
         button.append(time,text)
         button.onclick=()=>void open(event.application,!event.status)
@@ -52,8 +53,8 @@ export function timeline(labels:Record<string,string>,open:(id:number,steps:bool
       footer.hidden=!offset&&rows.length<=50
       prev.disabled=!offset
       next.disabled=rows.length<=50
-      footer.querySelector('small')!.textContent='Страница '+(offset/50+1)
-    }catch{if(seq===revision)content.textContent='Не удалось загрузить историю'}
+      footer.querySelector('small')!.textContent=`${t("Страница")} `+(offset/50+1)
+    }catch{if(seq===revision)content.textContent=t("Не удалось загрузить историю")}
   }
   return {root,refresh}
 }

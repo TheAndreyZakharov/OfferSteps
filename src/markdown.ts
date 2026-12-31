@@ -1,3 +1,4 @@
+import { t } from './locale'
 import './notes.css'
 
 /** Local text-only Markdown. Deliberately never create HTML, embeds, images
@@ -48,7 +49,7 @@ export function noteEditor(input:HTMLTextAreaElement){
   const panel=document.createElement('details')
   panel.className='note-tools'
   const summary=document.createElement('summary')
-  summary.textContent='Предпросмотр Markdown'
+  summary.textContent=t("Предпросмотр Markdown")
   const target=document.createElement('div')
   const paint=()=>{if(panel.open)target.replaceChildren(renderNote(input.value))}
   input.addEventListener('input',paint)

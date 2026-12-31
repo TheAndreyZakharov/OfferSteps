@@ -1,3 +1,4 @@
+import { t } from './locale'
 /** Hand-drawn 20pt outline symbols. The native window owns its traffic lights. */
 const paths:Record<string,string>={
   dashboard:'<rect x="2.5" y="3" width="15" height="14" rx="2.5"/><path d="M2.5 8.4h15M8 8.4V17"/>',
@@ -20,22 +21,22 @@ export function icon(key:string){
 }
 
 export const destinations:Record<string,[title:string,subtitle:string]>={
-  dashboard:['Обзор','Что происходит в поиске работы прямо сейчас.'],
-  active:['Вакансии','Ваши отклики, контакты и следующие шаги.'],
-  board:['Доска','Перемещайте вакансии между этапами отбора.'],
-  calendar:['Календарь','Собеседования, задачи и сроки в одном расписании.'],
-  reminders:['Напоминания','Что подготовить, кому написать и когда вернуться к разговору.'],
-  companies:['Компании','Контакты, заметки и история общения.'],
-  offers:['Офферы','Сопоставьте условия и выберите предложение.'],
-  timeline:['История','Как менялись вакансии и этапы отбора.'],
-  archive:['Архив','Завершённые записи с сохранённой историей.'],
-  analytics:['Аналитика','Что работает в вашем поиске, от отклика до оффера.'],
-  backups:['Данные','Резервные копии и перенос данных между устройствами.'],
+  dashboard:[t("Обзор"),t("Что происходит в поиске работы прямо сейчас.")],
+  active:[t("Вакансии"),t("Ваши отклики, контакты и следующие шаги.")],
+  board:[t("Доска"),t("Перемещайте вакансии между этапами отбора.")],
+  calendar:[t("Календарь"),t("Собеседования, задачи и сроки в одном расписании.")],
+  reminders:[t("Напоминания"),t("Что подготовить, кому написать и когда вернуться к разговору.")],
+  companies:[t("Компании"),t("Контакты, заметки и история общения.")],
+  offers:[t("Офферы"),t("Сопоставьте условия и выберите предложение.")],
+  timeline:[t("История"),t("Как менялись вакансии и этапы отбора.")],
+  archive:[t("Архив"),t("Завершённые записи с сохранённой историей.")],
+  analytics:[t("Аналитика"),t("Что работает в вашем поиске, от отклика до оффера.")],
+  backups:[t("Данные"),t("Резервные копии и перенос данных между устройствами.")],
 }
 export const groups:[string,string[]][]=[
-  ['Рабочее пространство',['dashboard','active','board','calendar','reminders']],
-  ['Библиотека',['companies','offers','timeline','archive']],
-  ['Инструменты',['analytics','backups']]
+  [t("Рабочее пространство"),['dashboard','active','board','calendar','reminders']],
+  [t("Библиотека"),['companies','offers','timeline','archive']],
+  [t("Инструменты"),['analytics','backups']]
 ]
 export function navigation(){
   return groups.map(([name,ids])=>`<div class="nav-group"><p>${name}</p>${ids.map(id=>`<button type="button" id="${id}" title="${destinations[id][0]}" aria-label="${destinations[id][0]}">${icon(id)}<span>${destinations[id][0]}</span></button>`).join('')}</div>`).join('')

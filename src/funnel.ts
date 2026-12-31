@@ -1,3 +1,4 @@
+import { t, language } from './locale'
 import { invoke } from '@tauri-apps/api/core'
 
 type Group = { name:string, count:number, offers:number, invited:number }
@@ -6,8 +7,8 @@ type Report = {
   open:number, rejected:number, withdrawn:number, silent:number
 }
 type Member = { id:number, company:string, position:string, applied:string }
-const milestones=['Отклики','Приглашения','Интервью пройдены','Офферы','Офферы приняты']
-const percent=(n:number,d:number)=>d?(n/d).toLocaleString('ru',{style:'percent',maximumFractionDigits:1}):'—'
+const milestones=[t("Отклики"),t("Приглашения"),t("Интервью пройдены"),t("Офферы"),t("Офферы приняты")]
+const percent=(n:number,d:number)=>d?(n/d).toLocaleString(language,{style:'percent',maximumFractionDigits:1}):'—'
 
 function element<K extends keyof HTMLElementTagNameMap>(tag:K,text=''){
   const node=document.createElement(tag)
@@ -19,8 +20,8 @@ export function funnel(open:(id:number)=>Promise<void>){
   const root=element('div')
   root.className='funnel'
   root.innerHTML=`
-    <header><h2>Воронка откликов</h2><button>Сбросить</button></header>
-    <div class="period"><label>Дата отклика с<input type="date"></label><label>по<input type="date"></label></div>
+    <header><h2>${t("Воронка откликов")}</h2><button>${t("Сбросить")}</button></header>
+    <div class="period"><label>${t("Дата отклика с")}<input type="date"></label><label>${t("по")}<input type="date"></label></div>
     <div class="chips"></div><div class="report" aria-live="polite"></div>`
   const [from,until]=root.querySelectorAll('input')
   const panel=root.querySelector<HTMLElement>('.report')!
@@ -44,14 +45,14 @@ export function funnel(open:(id:number)=>Promise<void>){
     block.append(element('summary',title))
     const table=element('table')
     const head=table.createTHead().insertRow()
-    for(const label of ['Группа','Отклики','Приглашения','Офферы','В оффер'])head.append(element('th',label))
+    for(const label of [t("Группа"),t("Отклики"),t("Приглашения"),t("Офферы"),t("В оффер")])head.append(element('th',label))
     const body=table.createTBody()
     let cursor=0
-    const more=element('button','Показать ещё')
+    const more=element('button',t("Показать ещё"))
     const append=()=>{
       for(const group of groups.slice(cursor,cursor+20)){
         const row=body.insertRow()
-        const btn=element('button',group.name||'Не указано')
+        const btn=element('button',group.name||t("Не указано"))
         btn.onclick=()=>choose(key,group.name)
         row.insertCell().append(btn)
         for(const value of [group.count,group.invited,group.offers,percent(group.offers,group.count)])row.insertCell().textContent=String(value)
@@ -71,28 +72,28 @@ export function funnel(open:(id:number)=>Promise<void>){
     for(const key of ['source','resume'] as const){
       const name=filter()[key]
       if(name===null)continue
-      const chip=element('button',(key==='source'?'Источник · ':'Резюме · ')+(name||'Не указано')+' ×')
+      const chip=element('button',(key==='source'?`${t("Источник ·")} `:`${t("Резюме ·")} `)+(name||t("Не указано"))+' ×')
       chip.onclick=()=>choose(key,null)
       chips.append(chip)
     }
     if(from.value&&until.value&&from.value>until.value){
-      panel.textContent='Начало периода должно быть не позже его окончания.'
+      panel.textContent=t("Начало периода должно быть не позже его окончания.")
       return
     }
-    panel.textContent='Расчёт…'
+    panel.textContent=t("Расчёт…")
     let data:Report
     try{data=await invoke<Report>('funnel',{filter:filter()})}
-    catch{if(seq===revision)panel.textContent='Не удалось рассчитать воронку';return}
+    catch{if(seq===revision)panel.textContent=t("Не удалось рассчитать воронку");return}
     if(seq!==revision)return
     const {counts,overlap}=data
     if(!counts[0]){
-      panel.textContent='Откликов за этот период нет. Укажите дату отклика или выберите статус «Отклик отправлен» в карточке.'
+      panel.textContent=t("Откликов за этот период нет. Укажите дату отклика или выберите статус «Отклик отправлен» в карточке.")
       return
     }
     panel.replaceChildren()
     const head=element('div')
     head.className='step'
-    for(const label of ['Этап','Всего','От откликов','От пред.'])head.append(element('span',label))
+    for(const label of [t("Этап"),t("Всего"),t("От откликов"),t("От пред.")])head.append(element('span',label))
     panel.append(head)
     const members=element('div')
     members.className='members'
@@ -113,11 +114,11 @@ export function funnel(open:(id:number)=>Promise<void>){
         members.replaceChildren()
         const token=++selection
         if(!active)return
-        const more=element('button','Показать ещё')
+        const more=element('button',t("Показать ещё"))
         let offset=0
         const fetch=async()=>{
           more.disabled=true
-          more.textContent='Загрузка…'
+          more.textContent=t("Загрузка…")
           try{
             const entries=await invoke<Member[]>('funnel_members',{filter:filter(),step,offset})
             if(seq!==revision||token!==selection)return
@@ -128,8 +129,8 @@ export function funnel(open:(id:number)=>Promise<void>){
             }
             offset+=entries.length
             more.hidden=offset>=counts[step]||!entries.length
-            more.textContent='Показать ещё'
-          }catch{more.textContent='Повторить загрузку'}
+            more.textContent=t("Показать ещё")
+          }catch{more.textContent=t("Повторить загрузку")}
           finally{more.disabled=false}
         }
         more.onclick=()=>void fetch()
@@ -139,16 +140,16 @@ export function funnel(open:(id:number)=>Promise<void>){
       panel.append(row)
     })
     panel.append(members)
-    panel.append(element('p','Включены архивные вакансии с датой отклика или статусом отправки в истории. Последний столбец показывает долю вакансий с предыдущего этапа, дошедших до этого. Пропущенные этапы не засчитываются.'))
+    panel.append(element('p',t("Включены архивные вакансии с датой отклика или статусом отправки в истории. Последний столбец показывает долю вакансий с предыдущего этапа, дошедших до этого. Пропущенные этапы не засчитываются.")))
     const outcomes=element('div')
     outcomes.className='outcomes'
-    for(const [label,count] of Object.entries({'В работе':data.open,'Отказы работодателя':data.rejected,'Мои отказы':data.withdrawn,'Без ответа':data.silent})){
+    for(const [label,count] of Object.entries({[t("В работе")]:data.open,[t("Отказы работодателя")]:data.rejected,[t("Мои отказы")]:data.withdrawn,[t("Без ответа")]:data.silent})){
       const tile=element('span',label)
       tile.prepend(element('b',String(count)))
       outcomes.append(tile)
     }
-    panel.append(outcomes,element('p','Незавершённые процессы входят в число откликов. При малой выборке сравнивайте абсолютные значения. Нажмите на группу, чтобы отфильтровать воронку.'),
-      comparison('Источники вакансий',data.sources,'source'),comparison('Версии резюме',data.resumes,'resume'))
+    panel.append(outcomes,element('p',t("Незавершённые процессы входят в число откликов. При малой выборке сравнивайте абсолютные значения. Нажмите на группу, чтобы отфильтровать воронку.")),
+      comparison(t("Источники вакансий"),data.sources,'source'),comparison(t("Версии резюме"),data.resumes,'resume'))
   }
   function selectDay(date:string){
     from.value=until.value=date

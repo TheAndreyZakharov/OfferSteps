@@ -1,22 +1,23 @@
+import { t } from './locale'
 export type Details = Record<string, string | number | null>
 type Field = [string, string, string?]
 const groups: [string, Field[]][] = [
-  ['О вакансии', [
-    ['grade','Грейд'], ['source','Источник'], ['url','Ссылка на вакансию','url'],
-    ['work_mode','Формат работы'], ['location','Местоположение'],
-    ['description','Описание','textarea']
+  [t("О вакансии"), [
+    ['grade',t("Грейд")], ['source',t("Источник")], ['url',t("Ссылка на вакансию"),'url'],
+    ['work_mode',t("Формат работы")], ['location',t("Местоположение")],
+    ['description',t("Описание"),'textarea']
   ]],
-  ['Отклик и контакты', [
-    ['applied_on','Дата отклика','date'], ['resume','Версия резюме'],
-    ['last_contact','Последний контакт','date'], ['recruiter','Контакты рекрутера','textarea']
+  [t("Отклик и контакты"), [
+    ['applied_on',t("Дата отклика"),'date'], ['resume',t("Версия резюме")],
+    ['last_contact',t("Последний контакт"),'date'], ['recruiter',t("Контакты рекрутера"),'textarea']
   ]],
-  ['Зарплата в месяц', [
-    ['salary_min','От','number'], ['salary_max','До','number'],
-    ['expected','Ожидания','number'], ['currency','Валюта']
+  [t("Зарплата в месяц"), [
+    ['salary_min',t("От"),'number'], ['salary_max',t("До"),'number'],
+    ['expected',t("Ожидания"),'number'], ['currency',t("Валюта")]
   ]],
-  ['Оценки и результат', [
-    ['rating','Вакансия · 1–5','rating'], ['company_rating','Компания · 1–5','rating'],
-    ['outcome','Результат'], ['reason','Причина отказа','textarea']
+  [t("Оценки и результат"), [
+    ['rating',t("Вакансия · 1–5"),'rating'], ['company_rating',t("Компания · 1–5"),'rating'],
+    ['outcome',t("Результат")], ['reason',t("Причина отказа"),'textarea']
   ]]
 ]
 export function detailsEditor(root: HTMLElement) {
@@ -48,7 +49,7 @@ export function detailsEditor(root: HTMLElement) {
   const min = fields.get('salary_min') as HTMLInputElement
   const max = fields.get('salary_max') as HTMLInputElement
   const validate = () => max.setCustomValidity(
-    min.valueAsNumber > max.valueAsNumber ? 'Верхняя граница ниже нижней' : ''
+    min.valueAsNumber > max.valueAsNumber ? t("Верхняя граница ниже нижней") : ''
   )
   min.oninput = max.oninput = validate
   return {

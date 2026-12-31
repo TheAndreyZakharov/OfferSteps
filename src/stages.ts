@@ -1,15 +1,16 @@
+import { t, language } from './locale'
 import {noteEditor} from './markdown'
 import { invoke } from '@tauri-apps/api/core'
 
 type Stage = Record<string,string|number|null> & {key:string,name:string,state:string,scheduled:string}
 type Version = {version:number,time:number,items:Stage[]}
-const states = {pending:'В планах',scheduled:'Назначен',passed:'Пройден',failed:'Не пройден',skipped:'Пропущен'}
+const states = {pending:t("В планах"),scheduled:t("Назначен"),passed:t("Пройден"),failed:t("Не пройден"),skipped:t("Пропущен")}
 const fields = [
-  ['scheduled','Дата и время','datetime-local'], ['minutes','Длительность, мин','number'],
-  ['participants','Участники'], ['questions','Вопросы'], ['answers','Мои ответы'],
-  ['feedback','Обратная связь'], ['rating','Выступление · 1–5','number'],
-  ['preparation','Подготовка · 1–5','number'], ['notes','Заметки'], ['result','Результат'],
-  ['reason','Причина отказа'], ['recommendations','Что подготовить']
+  ['scheduled',t("Дата и время"),'datetime-local'], ['minutes',t("Длительность, мин"),'number'],
+  ['participants',t("Участники")], ['questions',t("Вопросы")], ['answers',t("Мои ответы")],
+  ['feedback',t("Обратная связь")], ['rating',t("Выступление · 1–5"),'number'],
+  ['preparation',t("Подготовка · 1–5"),'number'], ['notes',t("Заметки")], ['result',t("Результат")],
+  ['reason',t("Причина отказа")], ['recommendations',t("Что подготовить")]
 ]
 function action(text:string,run:()=>void) {
   const btn=document.createElement('button')
@@ -31,10 +32,10 @@ export function stageEditor(root:HTMLDetailsElement){
     const active=items.filter(s=>['pending','scheduled'].includes(s.state))
     const next=active.map(s=>s.scheduled).filter(Boolean).sort()[0]
     caption.textContent=items.length ? [
-      'Пройдено '+done+' из '+items.length,
+      `${t("Пройдено")} `+done+` ${t("из")} `+items.length,
       active[0]?.name,
-      next ? new Date(next).toLocaleString('ru',{dateStyle:'short',timeStyle:'short'}) : ''
-    ].filter(Boolean).join(' · ') : 'Добавьте этапы в порядке прохождения'
+      next ? new Date(next).toLocaleString(language,{dateStyle:'short',timeStyle:'short'}) : ''
+    ].filter(Boolean).join(' · ') : t("Добавьте этапы в порядке прохождения")
   }
   function render(open?:Stage){
     summarize()
@@ -42,13 +43,13 @@ export function stageEditor(root:HTMLDetailsElement){
     items.forEach((s,i)=>{
       const section=document.createElement('details')
       const summary=document.createElement('summary')
-      const title=()=>summary.textContent=(i+1)+'. '+(s.name||'Новый этап')+' · '+states[s.state as keyof typeof states]
+      const title=()=>summary.textContent=(i+1)+'. '+(s.name||t("Новый этап"))+' · '+states[s.state as keyof typeof states]
       title()
       section.open=s===open
       section.append(summary)
       const grid=document.createElement('div')
       grid.className='stage-grid'
-      for(const [key,label,type] of [['name','Этап','text'],['state','Статус','select'],...fields]){
+      for(const [key,label,type] of [['name',t("Этап"),'text'],['state',t("Статус"),'select'],...fields]){
         const field=document.createElement('label')
         field.textContent=label
         const input=type==='select'?document.createElement('select'):type?document.createElement('input'):document.createElement('textarea')
@@ -75,14 +76,14 @@ export function stageEditor(root:HTMLDetailsElement){
         items.splice(to,0,s)
         render(s)
       }
-      const up=action('↑ Выше',()=>move(i-1))
-      const down=action('↓ Ниже',()=>move(i+1))
+      const up=action(t("↑ Выше"),()=>move(i-1))
+      const down=action(t("↓ Ниже"),()=>move(i+1))
       up.disabled=i===0
       down.disabled=i===items.length-1
-      section.append(grid,up,down,action('Убрать этап',()=>{
+      section.append(grid,up,down,action(t("Убрать этап"),()=>{
         items.splice(i,1)
         render()
-        const undo=action('Вернуть «'+(s.name||'Новый этап')+'»',()=>{
+        const undo=action(t("Вернуть «")+(s.name||t("Новый этап"))+'»',()=>{
           items.splice(i,0,s)
           undo.remove()
           render(s)
@@ -101,10 +102,10 @@ export function stageEditor(root:HTMLDetailsElement){
   async function previous(id:number,before:number,seq:number){
     const older=await invoke<Version|null>('stages',{id,before})
     if(seq!==generation)return
-    if(!older){history.append('Начало истории');return}
+    if(!older){history.append(t("Начало истории"));return}
     const box=document.createElement('details')
     const title=document.createElement('summary')
-    title.textContent=new Date(older.time*1000).toLocaleString('ru')+' · '+older.items.length+' этапов'
+    title.textContent=new Date(older.time*1000).toLocaleString(language)+' · '+older.items.length+` ${t("этапов")}`
     box.append(title)
     for(const stage of older.items){
       const p=document.createElement('p')
@@ -115,9 +116,9 @@ export function stageEditor(root:HTMLDetailsElement){
     more(id,older.version,seq)
   }
   function more(id:number,before:number,seq:number){
-    const btn=action('Предыдущая версия',()=>{
+    const btn=action(t("Предыдущая версия"),()=>{
       btn.remove()
-      previous(id,before,seq).catch(()=>{if(seq===generation)history.append('Не удалось загрузить историю')})
+      previous(id,before,seq).catch(()=>{if(seq===generation)history.append(t("Не удалось загрузить историю"))})
     })
     history.append(btn)
   }
@@ -130,7 +131,7 @@ export function stageEditor(root:HTMLDetailsElement){
       list.replaceChildren()
       tools.replaceChildren()
       history.replaceChildren()
-      caption.textContent='Загрузка…'
+      caption.textContent=t("Загрузка…")
       try{
         const data=id ? await invoke<Version|null>('stages',{id,before:null}):null
         if(seq!==generation)return
@@ -138,9 +139,9 @@ export function stageEditor(root:HTMLDetailsElement){
         items=data?.items??[]
         ready=true
         render()
-        tools.append(action('＋ Этап',()=>add('')),action('＋ HR-скрининг',()=>add('HR-скрининг')),action('＋ Техинтервью',()=>add('Техническое интервью')))
+        tools.append(action(t("＋ Этап"),()=>add('')),action(t("＋ HR-скрининг"),()=>add(t("HR-скрининг"))),action(t("＋ Техинтервью"),()=>add(t("Техническое интервью"))))
         if(id&&version)more(id,version,seq)
-      }catch{if(seq===generation)caption.textContent='Этапы недоступны. Откройте карточку заново.'}
+      }catch{if(seq===generation)caption.textContent=t("Этапы недоступны. Откройте карточку заново.")}
     },
     read:()=>ready?{items,version}:null
   }

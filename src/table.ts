@@ -1,10 +1,11 @@
+import { t } from './locale'
 import {invoke} from '@tauri-apps/api/core'
 import type {Details} from './details'
 export type Summary={id:number,company:string,position:string,status:string,details:Details,total:number,passed:number,current:string|null}
 
 const labels={
-  company:'Компания',position:'Должность',status:'Статус',grade:'Грейд',source:'Источник',
-  location:'Место',resume:'Резюме',rating:'Оценка',applied_on:'Дата отклика',recruiter:'Рекрутер'
+  company:t("Компания"),position:t("Должность"),status:t("Статус"),grade:t("Грейд"),source:t("Источник"),
+  location:t("Место"),resume:t("Резюме"),rating:t("Оценка"),applied_on:t("Дата отклика"),recruiter:t("Рекрутер")
 }
 type Key=keyof typeof labels
 type Column={key:Key,visible:boolean,width:number}
@@ -35,16 +36,16 @@ export function applicationTable(rows:Summary[],statuses:Record<string,string>,a
   root.className='applications'
   root.innerHTML=`
     <div class="table-actions">
-      <small>Выберите строки для массового изменения</small>
-      <button class="settings">Столбцы</button>
+      <small>${t("Выберите строки для массового изменения")}</small>
+      <button class="settings">${t("Столбцы")}</button>
     </div>
     <div class="bulk" hidden>
-      <b></b><select aria-label="Новый статус"><option value="">Изменить статус</option></select>
-      <button disabled>Применить</button><button></button><button>Снять выбор</button>
+      <b></b><select aria-label="${t("Новый статус")}"><option value="">${t("Изменить статус")}</option></select>
+      <button disabled>${t("Применить")}</button><button></button><button>${t("Снять выбор")}</button>
     </div>
     <div class="table-scroll"><table><thead></thead><tbody></tbody></table></div>
-    <dialog class="layout"><header><h2>Столбцы</h2><button aria-label="Закрыть">✕</button></header>
-      <div></div><footer><button>По умолчанию</button><button class="primary">Готово</button></footer>
+    <dialog class="layout"><header><h2>${t("Столбцы")}</h2><button aria-label="${t("Закрыть")}">✕</button></header>
+      <div></div><footer><button>${t("По умолчанию")}</button><button class="primary">${t("Готово")}</button></footer>
     </dialog>`
   const selected=new Set<number>()
   const table=root.querySelector('table')!
@@ -55,12 +56,12 @@ export function applicationTable(rows:Summary[],statuses:Record<string,string>,a
   const [apply,archive,clear]=bulk.querySelectorAll('button')
   const master=document.createElement('input')
   master.type='checkbox'
-  master.ariaLabel='Выбрать все строки на странице'
+  master.ariaLabel=t("Выбрать все строки на странице")
   function sync(){
     master.checked=selected.size===rows.length
     master.indeterminate=selected.size>0&&!master.checked
     bulk.hidden=!selected.size
-    bulk.querySelector('b')!.textContent='Выбрано · '+selected.size
+    bulk.querySelector('b')!.textContent=`${t("Выбрано ·")} `+selected.size
     for(const row of table.tBodies[0].rows){
       if(!row.dataset.id)continue
       const checked=selected.has(Number(row.dataset.id))
@@ -81,12 +82,12 @@ export function applicationTable(rows:Summary[],statuses:Record<string,string>,a
       await invoke('change_applications',{ids,change:{field,value}})
       if(root.isConnected)await reload()
     }catch{
-      alert('Не удалось сохранить изменения. Проверьте данные и повторите попытку.')
+      alert(t("Не удалось сохранить изменения. Проверьте данные и повторите попытку."))
     }finally{root.inert=false}
   }
   status.onchange=()=>apply.disabled=!status.value
   apply.onclick=()=>void update([...selected],'status',status.value)
-  archive.textContent=archived?'Вернуть из архива':'В архив'
+  archive.textContent=archived?t("Вернуть из архива"):t("В архив")
   archive.onclick=()=>void update([...selected],'archive',!archived)
 
   function draw(){
@@ -108,7 +109,7 @@ export function applicationTable(rows:Summary[],statuses:Record<string,string>,a
     }
     let previous:string|undefined
     for(const item of rows){
-      const group=sort==='group_status'?statuses[item.status]:sort==='group_company'?item.company:sort==='group_source'?String(item.details.source||'Без источника'):undefined
+      const group=sort==='group_status'?statuses[item.status]:sort==='group_company'?item.company:sort==='group_source'?String(item.details.source||t("Без источника")):undefined
       if(group!==undefined&&previous!==group){
         previous=group
         const label=body.insertRow().insertCell()
@@ -120,7 +121,7 @@ export function applicationTable(rows:Summary[],statuses:Record<string,string>,a
       row.dataset.id=String(item.id)
       const box=document.createElement('input')
       box.type='checkbox'
-      box.ariaLabel='Выбрать '+item.company
+      box.ariaLabel=`${t("Выбрать")} `+item.company
       box.onchange=()=>{if(box.checked)selected.add(item.id);else selected.delete(item.id);sync()}
       row.insertCell().append(box)
       for(const {key} of visible){
@@ -130,7 +131,7 @@ export function applicationTable(rows:Summary[],statuses:Record<string,string>,a
           badge.textContent=statuses[item.status]
           badge.className=item.status
           const select=document.createElement('select')
-          select.ariaLabel='Статус · '+item.company
+          select.ariaLabel=`${t("Статус ·")} `+item.company
           for(const [id,name] of Object.entries(statuses))select.add(new Option(name,id))
           select.value=item.status
           select.onchange=()=>{const next=select.value;select.value=item.status;void update([item.id],'status',next)}
@@ -138,11 +139,11 @@ export function applicationTable(rows:Summary[],statuses:Record<string,string>,a
           cell.append(badge,select)
           if(item.total){
             const caption=document.createElement('small')
-            caption.textContent=[item.passed+' из '+item.total,item.current].filter(Boolean).join(' · ')
+            caption.textContent=[item.passed+` ${t("из")} `+item.total,item.current].filter(Boolean).join(' · ')
             const bar=document.createElement('progress')
             bar.max=item.total
             bar.value=item.passed
-            bar.ariaLabel='Пройдено этапов · '+item.company
+            bar.ariaLabel=`${t("Пройдено этапов ·")} `+item.company
             cell.append(caption,bar)
           }
           continue
@@ -176,11 +177,11 @@ export function applicationTable(rows:Summary[],statuses:Record<string,string>,a
           input.select()
         }
         const link=button(value||'—',key==='company'?()=>edit(item.id):start)
-        link.title=key==='company'?'Открыть карточку':'Изменить · '+labels[key]
+        link.title=key==='company'?t("Открыть карточку"):`${t("Изменить ·")} `+labels[key]
         cell.append(link)
         if(key==='company'){
           const pen=button('✎',start)
-          pen.ariaLabel='Изменить название · '+item.company
+          pen.ariaLabel=`${t("Изменить название ·")} `+item.company
           pen.className='pen'
           cell.append(pen)
         }
@@ -210,7 +211,7 @@ export function applicationTable(rows:Summary[],statuses:Record<string,string>,a
       width.min='120'
       width.max='480'
       width.value=String(column.width)
-      width.ariaLabel='Ширина · '+labels[column.key]
+      width.ariaLabel=`${t("Ширина ·")} `+labels[column.key]
       const size=document.createElement('output')
       size.value=width.value
       width.oninput=()=>{size.value=width.value;column.width=Number(width.value)}
@@ -223,8 +224,8 @@ export function applicationTable(rows:Summary[],statuses:Record<string,string>,a
       const down=button('↓',()=>move(index+1))
       up.disabled=!index
       down.disabled=index===columns.length-1
-      up.ariaLabel='Выше · '+labels[column.key]
-      down.ariaLabel='Ниже · '+labels[column.key]
+      up.ariaLabel=`${t("Выше ·")} `+labels[column.key]
+      down.ariaLabel=`${t("Ниже ·")} `+labels[column.key]
       line.append(toggle,labels[column.key],width,size,up,down)
       panel.append(line)
     })

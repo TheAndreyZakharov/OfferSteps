@@ -1,16 +1,17 @@
+import { t } from './locale'
 import { invoke } from '@tauri-apps/api/core'
 import type { Summary } from './table'
 
 type Page={items:Summary[],total:number}
 type Lane={name:string,states:string[]}
 const lanes:Lane[]=[
-  {name:'Сохранено',states:['saved']},
-  {name:'Отклик',states:['applied','review']},
-  {name:'Приглашение',states:['invited','scheduled']},
-  {name:'Интервью',states:['interviewed','task','waiting']},
-  {name:'Переговоры',states:['negotiation']},
-  {name:'Оффер',states:['offer','accepted']},
-  {name:'Завершено',states:['closed','rejected','withdrawn','declined','silent']}
+  {name:t("Сохранено"),states:['saved']},
+  {name:t("Отклик"),states:['applied','review']},
+  {name:t("Приглашение"),states:['invited','scheduled']},
+  {name:t("Интервью"),states:['interviewed','task','waiting']},
+  {name:t("Переговоры"),states:['negotiation']},
+  {name:t("Оффер"),states:['offer','accepted']},
+  {name:t("Завершено"),states:['closed','rejected','withdrawn','declined','silent']}
 ]
 
 export function board(statuses:Record<string,string>,open:(id:number)=>Promise<void>){
@@ -21,7 +22,7 @@ export function board(statuses:Record<string,string>,open:(id:number)=>Promise<v
   const limits=new Map<string,number>()
   const notice=document.createElement('div')
   notice.setAttribute('role','status')
-  notice.textContent='Перетащите карточку в колонку или выберите статус в карточке.'
+  notice.textContent=t("Перетащите карточку в колонку или выберите статус в карточке.")
   const grid=document.createElement('div')
   grid.className='lanes'
   root.append(notice,grid)
@@ -34,7 +35,7 @@ export function board(statuses:Record<string,string>,open:(id:number)=>Promise<v
       notice.textContent=item.company+' · '+statuses[status]
       await refresh()
     }catch{
-      notice.textContent='Не удалось изменить статус. Повторите попытку.'
+      notice.textContent=t("Не удалось изменить статус. Повторите попытку.")
     }finally{root.inert=false}
   }
 
@@ -48,7 +49,7 @@ export function board(statuses:Record<string,string>,open:(id:number)=>Promise<v
     const role=document.createElement('div')
     role.textContent=item.position
     const state=document.createElement('select')
-    state.ariaLabel='Статус · '+item.company
+    state.ariaLabel=`${t("Статус ·")} `+item.company
     for(const [key,label] of Object.entries(statuses))state.add(new Option(label,key))
     state.value=item.status
     state.onchange=()=>{
@@ -59,7 +60,7 @@ export function board(statuses:Record<string,string>,open:(id:number)=>Promise<v
     node.append(link,role)
     if(item.total){
       const progress=document.createElement('small')
-      progress.textContent=[item.passed+' из '+item.total,item.current].filter(Boolean).join(' · ')
+      progress.textContent=[item.passed+` ${t("из")} `+item.total,item.current].filter(Boolean).join(' · ')
       node.append(progress)
     }
     node.append(state)
@@ -84,18 +85,18 @@ export function board(statuses:Record<string,string>,open:(id:number)=>Promise<v
     col.className='lane'
     const title=document.createElement('h3')
     title.textContent=lane.name+' · '+total
-    title.title='При переносе — '+statuses[lane.states[0]]
+    title.title=`${t("При переносе —")} `+statuses[lane.states[0]]
     col.append(title)
     const limit=limits.get(lane.name)??20
     for(const item of items.slice(0,limit))col.append(card(item))
     if(!items.length){
       const empty=document.createElement('small')
-      empty.textContent='Нет вакансий'
+      empty.textContent=t("Нет вакансий")
       col.append(empty)
     }
     if(total>limit){
       const more=document.createElement('button')
-      more.textContent='Ещё · '+(total-limit)
+      more.textContent=`${t("Ещё ·")} `+(total-limit)
       more.onclick=()=>{
         limits.set(lane.name,limit+20)
         void refresh()
@@ -136,7 +137,7 @@ export function board(statuses:Record<string,string>,open:(id:number)=>Promise<v
       grid.scrollLeft=left
       Array.from(grid.children).forEach((c,i)=>c.scrollTop=positions[i]??0)
     }catch{
-      if(seq===generation)notice.textContent='Не удалось загрузить доску. Откройте её повторно.'
+      if(seq===generation)notice.textContent=t("Не удалось загрузить доску. Откройте её повторно.")
     }
   }
   return {root,refresh}

@@ -1,3 +1,4 @@
+import { t, language } from './locale'
 import { invoke } from '@tauri-apps/api/core'
 
 type Dashboard={
@@ -13,13 +14,13 @@ export async function dashboard(events:Record<string,string>,open:(id:number,ste
   root.className='dashboard'
   root.innerHTML=`
     <div class="outcomes"></div>
-    <header><h2>Отклики за 14 дней</h2><b></b></header>
+    <header><h2>${t("Отклики за 14 дней")}</h2><b></b></header>
     <div class="activity"></div>
     <div class="columns">
-      <div><h3>Ближайшие события</h3></div>
-      <div><h3>Последние статусы</h3></div>
+      <div><h3>${t("Ближайшие события")}</h3></div>
+      <div><h3>${t("Последние статусы")}</h3></div>
     </div>`
-  for(const [label,value] of Object.entries({'Активные процессы':data.active,'Ожидание ответа':data.awaiting,'Офферы на рассмотрении':data.offers})){
+  for(const [label,value] of Object.entries({[t("Активные процессы")]:data.active,[t("Ожидание ответа")]:data.awaiting,[t("Офферы на рассмотрении")]:data.offers})){
     const tile=document.createElement('span')
     const num=document.createElement('b')
     num.textContent=String(value)
@@ -28,10 +29,10 @@ export async function dashboard(events:Record<string,string>,open:(id:number,ste
   }
   const total=data.activity.reduce((sum,[,n])=>sum+n,0)
   const max=Math.max(1,...data.activity.map(([,n])=>n))
-  root.querySelector('header b')!.textContent='Всего · '+total
+  root.querySelector('header b')!.textContent=`${t("Всего ·")} `+total
   for(const [date,count] of data.activity){
     const btn=document.createElement('button')
-    const label=new Date(date+'T12:00').toLocaleDateString('ru',{day:'numeric',month:'long'})
+    const label=new Date(date+'T12:00').toLocaleDateString(language,{day:'numeric',month:'long'})
     btn.title=label+' · '+count
     btn.ariaLabel=btn.title
     const bar=document.createElement('i')
@@ -46,14 +47,14 @@ export async function dashboard(events:Record<string,string>,open:(id:number,ste
     const text=document.createElement('small')
     text.textContent=subtitle
     const when=document.createElement('time')
-    when.textContent=time.toLocaleString('ru',{day:'numeric',month:'short',hour:allDay?undefined:'2-digit',minute:allDay?undefined:'2-digit'})
+    when.textContent=time.toLocaleString(language,{day:'numeric',month:'short',hour:allDay?undefined:'2-digit',minute:allDay?undefined:'2-digit'})
     btn.append(when,title,text)
     btn.onclick=()=>void open(id,steps)
     return btn
   }
   for(const event of data.upcoming){
     const deadline=event.state==='deadline'
-    const btn=link(event.id,[event.company,event.name].filter(Boolean).join(' · '),event.position||'Напоминание',
+    const btn=link(event.id,[event.company,event.name].filter(Boolean).join(' · '),event.position||t("Напоминание"),
       new Date(event.scheduled+(deadline?'T12:00':'')),!deadline,deadline)
     if(event.state==='reminder')btn.onclick=()=>reminder(event.id)
     upcoming.append(btn)
@@ -61,7 +62,7 @@ export async function dashboard(events:Record<string,string>,open:(id:number,ste
   for(const [id,company,position,key,time] of data.recent){
     recent.append(link(id,company+' · '+events[key],position,new Date(time*1000),false))
   }
-  if(!data.upcoming.length)upcoming.append('Нет ближайших событий')
-  if(!data.recent.length)recent.append('Пока нет изменений')
+  if(!data.upcoming.length)upcoming.append(t("Нет ближайших событий"))
+  if(!data.recent.length)recent.append(t("Пока нет изменений"))
   return root
 }
