@@ -188,3 +188,37 @@ fn restores_data_and_keeps_a_recovery_point() {
     assert_eq!(count(&db), 0);
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn restores_v4_without_mutating_original_snapshot() {
+    let dir = std::env::temp_dir().join(format!(
+        "offersteps-upgrade-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir(&dir).unwrap();
+    let mut db = Connection::open_in_memory().unwrap();
+    crate::migrate(&mut db).unwrap();
+    let path = file(&dir, 10);
+    let mut old = Connection::open(&path).unwrap();
+    copy(&db, &mut old).unwrap();
+    old.execute_batch(
+        "DROP INDEX applications_submission;
+       DROP TRIGGER record_submission;
+       ALTER TABLE applications DROP COLUMN submitted_on;
+       INSERT INTO applications(company,position,status) VALUES('Sample','Engineer','applied');
+       INSERT INTO events(application_id,status,created_at) VALUES(1,'applied',1700000000);
+       PRAGMA user_version=4;",
+    )
+    .unwrap();
+    drop(old);
+    let original = fs::read(&path).unwrap();
+    restore(&mut db, &dir, 10).unwrap();
+    let ok:bool=db.query_row("SELECT submitted_on=date(1700000000,'unixepoch','localtime') FROM applications WHERE id=1",[],|r|r.get(0)).unwrap();
+    assert!(ok);
+    assert_eq!(fs::read(&path).unwrap(), original);
+    fs::remove_dir_all(dir).unwrap();
+}
