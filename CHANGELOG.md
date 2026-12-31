@@ -20,3 +20,7 @@
 - Added inline table editing, bulk changes, grouping, stage progress and
   configurable column order, visibility and widths.
 - Added a Kanban board with draggable cards and keyboard-accessible statuses.
+- Added company profiles, contact history, independent notes and ratings.
+- Added side-by-side offer comparison, including monthly compensation,
+  benefits and decision deadlines in the dashboard and calendar.
+- Added a searchable timeline of status changes and interview stage revisions.

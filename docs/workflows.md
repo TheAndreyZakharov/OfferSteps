@@ -41,3 +41,34 @@ specific status or to move a card using the keyboard.
 Moving a card records a status event. Interview stages have an independent
 history. Edit a stage in the full card to mark it passed, failed or skipped.
 The progress indicator counts passed stages against the full sequence.
+
+## Companies
+
+**Компании** groups cards by exact company name. Search ignores case, including
+Cyrillic. Different spellings or capitalization create separate groups.
+The directory shows a company rating when set, otherwise the average of
+company ratings on its cards. A company profile keeps its own notes and rating
+even after the last linked card is deleted. Clearing both fields removes an
+unused profile. Renaming a company on one card moves that card to another
+group. It does not rename or move the original profile.
+
+## Offers
+
+A recorded offer, acceptance or decline creates one offer per application.
+Use **Офферы** → **Условия** to enter actual monthly compensation, currency,
+gross or net basis, decision date, benefits, responsibilities, prospects
+and a personal score. Salary expectations and advertised ranges remain
+separate. No currency or tax conversion is applied. Select two or more
+offers to compare their terms side by side.
+
+Pending offer deadlines appear in **Обзор** and **Календарь** through the
+end of the local date. Accepted, declined and archived offers no longer
+produce upcoming deadlines.
+
+## History
+
+**История** shows status changes and interview stage revisions together
+in reverse chronological order. Search by company or role, then click an
+event to open the card. The event time is when the change was recorded.
+The calendar uses the scheduled time instead. Deleting the application
+also removes its history and offer terms.
