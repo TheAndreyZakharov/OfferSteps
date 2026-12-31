@@ -1,0 +1,164 @@
+//! The sample application must never resolve the normal application's profile.
+use rusqlite::Connection;
+use tauri::utils::config::Config;
+
+pub(crate) const DEV_ID: &str = "com.theandreyzakharov.offersteps.dev";
+const DEV_NAME: &str = "OfferSteps DEV";
+const DEV_WEBVIEW: [u8; 16] = [
+    69, 204, 139, 230, 183, 209, 68, 102, 155, 182, 19, 135, 101, 34, 207, 88,
+];
+pub(crate) const DEV_MARKER: i32 = 0x4f534456; // OSDV
+
+// Reject the legacy profile alias too, so it cannot override profile isolation.
+#[allow(deprecated)]
+fn check_config(config: &Config, demo: bool) -> Result<(), &'static str> {
+    let is_dev = config.identifier == DEV_ID;
+    if demo != is_dev {
+        return Err("OfferSteps build feature and bundle identifier do not match");
+    }
+    if demo {
+        let [window] = config.app.windows.as_slice() else {
+            return Err("DEV requires one isolated window");
+        };
+        if config.product_name.as_deref() != Some(DEV_NAME)
+            || config.app.app_directories_override.is_some()
+            || window.label != "main"
+            || window.title != DEV_NAME
+            || window.profile_identifier != Some(DEV_WEBVIEW)
+            || window.data_directory.is_some()
+            || window.data_store_identifier.is_some()
+            || window.incognito
+            || config.bundle.macos.minimum_system_version.as_deref() != Some("14.0")
+        {
+            return Err("DEV requires its own persistent app and WebView profile");
+        }
+    } else if config.app.windows.iter().any(|w| {
+        w.profile_identifier == Some(DEV_WEBVIEW) || w.data_store_identifier == Some(DEV_WEBVIEW)
+    }) {
+        return Err("A regular build must not use the DEV WebView profile");
+    }
+    Ok(())
+}
+
+pub(crate) fn validate(config: &Config) -> Result<(), &'static str> {
+    if cfg!(feature = "demo") && !cfg!(target_os = "macos") {
+        return Err("OfferSteps DEV supports macOS");
+    }
+    check_config(config, cfg!(feature = "demo"))
+}
+
+pub(crate) fn marker(db: &Connection) -> rusqlite::Result<i32> {
+    db.pragma_query_value(None, "application_id", |r| r.get(0))
+}
+
+pub(crate) fn check_database(db: &Connection) -> crate::storage::Result<()> {
+    let value = marker(db)?;
+    #[cfg(feature = "demo")]
+    {
+        if value == DEV_MARKER {
+            return Ok(());
+        }
+        // An old or copied populated database without the DEV identity is
+        // never migrated or overwritten by the sample application.
+        let fresh: bool = db.query_row(
+            "SELECT NOT EXISTS(SELECT 1 FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*')",
+            [],
+            |r| r.get(0),
+        )?;
+        let version: u32 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        if value == 0 {
+            if fresh && version == 0 {
+                return Ok(());
+            }
+            if version as usize == crate::MIGRATIONS.len() {
+                let expected = Connection::open_in_memory()?;
+                for sql in crate::MIGRATIONS {
+                    expected.execute_batch(sql)?;
+                }
+                if crate::backups::schema(&expected)? == crate::backups::schema(db)?
+                    && empty_records(db)?
+                {
+                    return Ok(());
+                }
+            }
+        }
+    }
+    #[cfg(not(feature = "demo"))]
+    if value == 0 {
+        return Ok(());
+    }
+    Err("This database belongs to a different OfferSteps profile".into())
+}
+
+/// Used after migrations or to recover an interrupted first launch.
+#[cfg(feature = "demo")]
+pub(crate) fn empty_records(db: &Connection) -> rusqlite::Result<bool> {
+    db.query_row(
+        "SELECT NOT EXISTS(SELECT 1 FROM applications)
+        AND NOT EXISTS(SELECT 1 FROM events)
+        AND NOT EXISTS(SELECT 1 FROM stage_versions)
+        AND NOT EXISTS(SELECT 1 FROM company_profiles)
+        AND NOT EXISTS(SELECT 1 FROM offers)
+        AND NOT EXISTS(SELECT 1 FROM reminders)
+        AND NOT EXISTS(SELECT 1 FROM custom_statuses)",
+        [],
+        |r| r.get(0),
+    )
+}
+
+/// Only compare identifiers, never open the other installation's files.
+pub(crate) fn compatible_snapshots(
+    live: &Connection,
+    snapshot: &Connection,
+) -> rusqlite::Result<bool> {
+    let live_id = marker(live)?;
+    Ok(matches!(live_id, 0 | DEV_MARKER) && live_id == marker(snapshot)?)
+}
+
+#[tauri::command]
+pub fn app_mode() -> &'static str {
+    if cfg!(feature = "demo") {
+        "demo"
+    } else {
+        "production"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn demo_identity_and_webview_configuration_are_both_required() {
+        let mut prod: Config = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let mut demo: Config =
+            serde_json::from_str(include_str!("../tauri.demo.conf.json")).unwrap();
+        assert!(check_config(&prod, false).is_ok());
+        assert!(check_config(&prod, true).is_err());
+        assert!(check_config(&demo, true).is_ok());
+        assert!(check_config(&demo, false).is_err());
+        prod.identifier.push_str(".qa");
+        assert!(check_config(&prod, false).is_ok());
+        prod.app.windows[0].profile_identifier = Some(DEV_WEBVIEW);
+        assert!(check_config(&prod, false).is_err());
+        let mut overridden = demo.clone();
+        overridden.app.app_directories_override = Some(
+            tauri::utils::config::AppDirectoriesOverride::Root("/not-the-demo-profile".into()),
+        );
+        assert!(check_config(&overridden, true).is_err());
+        demo.app.windows[0].profile_identifier = None;
+        assert!(check_config(&demo, true).is_err());
+    }
+
+    #[test]
+    fn snapshot_markers_separate_the_profiles() {
+        let a = Connection::open_in_memory().unwrap();
+        let b = Connection::open_in_memory().unwrap();
+        assert!(compatible_snapshots(&a, &b).unwrap());
+        a.pragma_update(None, "application_id", DEV_MARKER).unwrap();
+        assert!(!compatible_snapshots(&a, &b).unwrap());
+        assert!(!compatible_snapshots(&b, &a).unwrap());
+        b.pragma_update(None, "application_id", DEV_MARKER).unwrap();
+        assert!(compatible_snapshots(&a, &b).unwrap());
+        assert_eq!(check_database(&a).is_ok(), cfg!(feature = "demo"));
+    }
+}

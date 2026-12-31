@@ -1,0 +1,46 @@
+{
+  "productName": "OfferSteps DEV",
+  "identifier": "com.theandreyzakharov.offersteps.dev",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "dragDropEnabled": false,
+        "title": "OfferSteps DEV",
+        "width": 1150,
+        "height": 760,
+        "minWidth": 780,
+        "minHeight": 520,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": {
+          "x": 17,
+          "y": 18
+        },
+        "profileIdentifier": [
+          69,
+          204,
+          139,
+          230,
+          183,
+          209,
+          68,
+          102,
+          155,
+          182,
+          19,
+          135,
+          101,
+          34,
+          207,
+          88
+        ]
+      }
+    ]
+  },
+  "bundle": {
+    "macOS": {
+      "minimumSystemVersion": "14.0"
+    }
+  }
+}

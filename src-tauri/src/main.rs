@@ -41,12 +41,15 @@ fn migrate(db: &mut Connection) -> rusqlite::Result<()> {
 }
 
 mod analytics;
+mod app_mode;
 mod applications;
 mod backups;
 mod calendar;
 mod companies;
 mod dashboard;
 mod db_tasks;
+#[cfg(feature = "demo")]
+mod demo;
 mod funnel;
 mod offers;
 mod reminders;
@@ -58,12 +61,23 @@ mod transfer;
 mod validation;
 
 fn main() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_notification::init())
+    let context = tauri::generate_context!();
+    app_mode::validate(context.config()).expect("Invalid OfferSteps application profile");
+    let builder = tauri::Builder::default();
+    #[cfg(not(feature = "demo"))]
+    let builder = builder.plugin(tauri_plugin_notification::init());
+    builder
         .setup(|app| {
             let dir = app.path().app_local_data_dir()?;
+            #[cfg(feature = "demo")]
+            if dir.file_name().and_then(|n| n.to_str()) != Some(app_mode::DEV_ID) {
+                return Err("Invalid DEV data directory".into());
+            }
             let mut db = storage::database(&dir)?;
+            app_mode::check_database(&db)?;
             migrate(&mut db)?;
+            #[cfg(feature = "demo")]
+            demo::initialize(&mut db)?;
             app.manage(Arc::new(Mutex::new(db)));
             app.manage(transfer::ImportSlot::default());
             let state = app.state::<Database>();
@@ -74,6 +88,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            app_mode::app_mode,
             reminders::reminders,
             reminders::reminder,
             reminders::save_reminder,
@@ -124,7 +139,7 @@ fn main() {
                 }
             }
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("Cannot start OfferSteps")
         .run(|app, event| {
             #[cfg(target_os = "macos")]

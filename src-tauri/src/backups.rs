@@ -98,7 +98,7 @@ fn check(db: &Connection) -> Result<()> {
     Ok(())
 }
 
-fn schema(db: &Connection) -> rusqlite::Result<Vec<String>> {
+pub(crate) fn schema(db: &Connection) -> rusqlite::Result<Vec<String>> {
     let mut stmt=db.prepare("SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL AND substr(name,1,7)!='sqlite_' ORDER BY name")?;
     let rows = stmt.query_map([], |r| r.get(0))?;
     rows.collect()
@@ -109,14 +109,25 @@ fn restore(db: &mut Connection, dir: &Path, timestamp: u64) -> Result<()> {
         return Err("Invalid backup directory".into());
     }
     let path = file(&dir.canonicalize()?, timestamp);
-    if !fs::symlink_metadata(&path)?.is_file() {
+    let meta = fs::symlink_metadata(&path)?;
+    if !meta.is_file() {
         return Err("Invalid snapshot".into());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if meta.nlink() != 1 {
+            return Err("Snapshot must not be a hard link".into());
+        }
     }
     let source = Connection::open_with_flags(
         path,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
     )?;
     source.pragma_update(None, "trusted_schema", false)?;
+    if !crate::app_mode::compatible_snapshots(db, &source)? {
+        return Err("Snapshot belongs to a different OfferSteps profile".into());
+    }
     let mut staged = Connection::open("")?;
     copy(&source, &mut staged)?;
     staged.pragma_update(None, "trusted_schema", false)?;
@@ -215,6 +226,42 @@ fn restores_data_and_keeps_a_recovery_point() {
     restore(&mut db, &dir, recovery).unwrap();
     assert_eq!(count(&db), 0);
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn snapshots_cannot_cross_profiles_and_dev_marker_survives_restore() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut regular = Connection::open_in_memory().unwrap();
+    let mut demo = Connection::open_in_memory().unwrap();
+    crate::migrate(&mut regular).unwrap();
+    crate::migrate(&mut demo).unwrap();
+    demo.pragma_update(None, "application_id", crate::app_mode::DEV_MARKER)
+        .unwrap();
+    demo.execute(
+        "INSERT INTO applications(company,position) VALUES('Demo fixture','Original')",
+        [],
+    )
+    .unwrap();
+    create(&regular, dir.path()).unwrap();
+    let normal = list(dir.path()).unwrap()[0].timestamp;
+    create(&demo, dir.path()).unwrap();
+    let sample = list(dir.path()).unwrap()[0].timestamp;
+    assert_ne!(sample, normal);
+    assert!(restore(&mut regular, dir.path(), sample).is_err());
+    assert!(restore(&mut demo, dir.path(), normal).is_err());
+    demo.execute("UPDATE applications SET position='Edited'", [])
+        .unwrap();
+    restore(&mut demo, dir.path(), sample).unwrap();
+    assert_eq!(
+        crate::app_mode::marker(&demo).unwrap(),
+        crate::app_mode::DEV_MARKER
+    );
+    assert_eq!(
+        demo.query_row("SELECT position FROM applications", [], |r| r
+            .get::<_, String>(0))
+            .unwrap(),
+        "Original"
+    );
 }
 
 #[cfg(unix)]

@@ -9,6 +9,7 @@ use std::{
     time::Duration,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
+#[cfg(not(feature = "demo"))]
 use tauri_plugin_notification::NotificationExt;
 
 #[derive(Serialize)]
@@ -207,6 +208,7 @@ pub fn start(app: AppHandle, db: &Connection) {
             })();
             let (count, delay) = result.unwrap_or((0, Some(60)));
             if count > 0 {
+                #[cfg(not(feature = "demo"))]
                 let _ = app
                     .notification()
                     .builder()
