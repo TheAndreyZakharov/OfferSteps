@@ -44,7 +44,7 @@ export function applicationTable(rows:Summary[],statuses:Record<string,string>,a
       <button disabled>${t("Применить")}</button><button></button><button>${t("Снять выбор")}</button>
     </div>
     <div class="table-scroll"><table><thead></thead><tbody></tbody></table></div>
-    <dialog class="layout"><header><h2>${t("Столбцы")}</h2><button aria-label="${t("Закрыть")}">✕</button></header>
+    <dialog class="layout" aria-labelledby="column-layout-title"><header><h2 id="column-layout-title">${t("Столбцы")}</h2><button aria-label="${t("Закрыть")}">✕</button></header>
       <div></div><footer><button>${t("По умолчанию")}</button><button class="primary">${t("Готово")}</button></footer>
     </dialog>`
   const selected=new Set<number>()

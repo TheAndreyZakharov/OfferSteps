@@ -79,7 +79,8 @@ export function companies(events:Record<string,string>,open:(id:number)=>Promise
     const edit=make('button',t("Заметки и оценка"))
     header.append(make('h2',name+(data.rating?' · ★ '+data.rating:'')),edit)
     const dialog=make('dialog')
-    dialog.innerHTML=`<h2>${t("О компании")}</h2>
+    dialog.setAttribute('aria-labelledby','company-editor-title')
+    dialog.innerHTML=`<h2 id="company-editor-title">${t("О компании")}</h2>
       <label>${t("Оценка компании")}<select><option value="">${t("Без оценки")}</option></select></label>
       <label>${t("Заметки о компании")}<textarea rows="7"></textarea></label>
       <p role="status"></p>

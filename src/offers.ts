@@ -31,8 +31,8 @@ export function offers(statuses:Record<string,string>,open:(id:number)=>Promise<
       <button>${t("Сравнить выбранные")}</button></header>
     <div class="choices"></div><div class="comparison"></div>
     <footer><button>${t("Назад")}</button><small></small><button>${t("Далее")}</button></footer>
-    <dialog><form>
-      <header><h2>${t("Условия оффера")}</h2><button type="button" aria-label="${t("Закрыть")}">✕</button></header>
+    <dialog aria-labelledby="terms-editor-title"><form>
+      <header><h2 id="terms-editor-title">${t("Условия оффера")}</h2><button type="button" aria-label="${t("Закрыть")}">✕</button></header>
       <b></b>
       <div class="stage-grid">
         <label>${t("Зарплата в месяц")}<input name="salary" type="number" min="0" max="999999999999"></label>

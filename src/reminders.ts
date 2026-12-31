@@ -20,8 +20,9 @@ export function reminders(open:(id:number)=>Promise<void>,navigate:()=>void){
     <footer><button>${t("Назад")}</button><small></small><button>${t("Далее")}</button></footer>`
   const modal=document.createElement('dialog')
   modal.className='task-editor'
+  modal.setAttribute('aria-labelledby','task-editor-title')
   modal.innerHTML=`<form>
-    <header><h2>${t("Напоминание")}</h2><button type="button" aria-label="${t("Закрыть")}">✕</button></header>
+    <header><h2 id="task-editor-title">${t("Напоминание")}</h2><button type="button" aria-label="${t("Закрыть")}">✕</button></header>
     <b></b>
     <label>${t("Что сделать")}<input name="title" maxlength="250" required placeholder="${t("Например, запросить обратную связь")}"></label>
     <label>${t("Дата и время")}<input type="datetime-local" name="due" required></label>
