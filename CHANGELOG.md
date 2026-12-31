@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- Added a Tauri desktop window with a Russian interface, system color scheme
-  and reduced-motion support.
+- Added a bilingual Russian/English workspace with native macOS window
+  controls, keyboard navigation, dark mode and reduced-motion support.
 - Added local SQLite storage for job applications, notes and status history.
 - Added creation, editing, archiving, deletion, search, sorting and filtering.
 - Added counts of recorded milestones and current outcomes. Repeated visits
@@ -27,3 +27,12 @@
 - Added local one-time and recurring reminders, automatic interview and
   offer alerts, and an optional post-interview follow-up reminder.
 - Added manual reminders to the calendar and dashboard.
+- Added private Markdown previews, custom statuses, search by tag and local
+  recovery of interrupted edits.
+- Added bounded board, history and calendar pages for large collections.
+- Added interactive cohort reports with interview, offer and response metrics
+  and links to the underlying applications.
+- Added JSON, CSV and Excel transfer with local native file selection and a
+  confirmation preview. Hardened snapshot validation and private file access.
+- Added manual packaging for macOS, Windows and Linux without publishing a
+  release or requiring a paid signing account.

@@ -12,6 +12,9 @@ SQLite snapshots in the sibling `backups` directory. No network service is
 involved. Snapshots contain application records, contact details, notes,
 status events and all saved versions of interview stages. Treat the files
 as sensitive. They have no separate password or application-level encryption.
+On Unix the app creates its data and backup directories with owner-only access
+(0700) and its database and new snapshots as 0600. These are filesystem
+permissions, not encryption. Protect copied exports and older snapshots separately.
 
 ## Backup and restore
 
@@ -42,3 +45,17 @@ Enter interview dates and times in local wall-clock time. They do not carry
 a time zone. The calendar shows dated stages from the most recent version of
 each active card. Skipped stages and archived cards are omitted. Completed
 stages remain visible on their original dates.
+
+## Interrupted edits
+
+A change in an open application editor can create a local recovery draft.
+If the application closes unexpectedly, open the same application (or choose
+New for an unsaved one) and select Recover or Discard. Recovery is explicit:
+it does not silently replace a record changed since the draft was written.
+Save, Cancel or Escape removes the open draft. A failed local draft write is
+reported; use Save to persist the card to SQLite.
+
+At most 12 recent drafts are retained, for up to seven days. Drafts live in
+this device's WebView storage, not in the SQLite database, snapshots or
+exports. Importing records or restoring a snapshot clears those drafts.
+Local does not mean encrypted; use an appropriately protected OS account.

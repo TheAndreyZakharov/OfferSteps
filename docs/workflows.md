@@ -23,8 +23,8 @@ immediately. The database commits the entire selection together.
 ## Board
 
 The **Доска** view groups non-archived applications by current status.
-Each column starts with the 20 most recently created matching applications.
-Use the button at its bottom to display more. Changing columns sets a
+Each column pages independently through 20 cards at a time, newest first.
+Use its previous/next buttons to move between pages. Changing columns sets a
 default status. Use the dropdown on an individual card to select a more
 specific status or to move a card using the keyboard.
 
@@ -67,6 +67,9 @@ produce upcoming deadlines.
 
 ## History
 
+The status history on one application loads 100 events per page. Switch pages
+inside the card without losing your place on the board or in the table.
+
 **История** shows status changes and interview stage revisions together
 in reverse chronological order. Search by company or role, then click an
 event to open the card. The event time is when the change was recorded.
@@ -102,3 +105,24 @@ keep the app running. System permissions, sleep and focus modes can delay or
 suppress banners. The system notification contains only the reminder count.
 Check **Напоминания** to see individual tasks. One-time tasks remain listed
 until completed even when the operating system suppresses the banner.
+
+## Language, keyboard and notes
+
+OfferSteps starts in a supported system language, with English as the
+fallback. Select **RU** or **EN** in the sidebar to keep a preference on this
+device. Personal notes, company names and user-defined status labels are never
+translated. Command/Ctrl-N starts a new application; Command/Ctrl-F focuses
+the current search where available.
+
+Add your own status beneath the status field in an application. Use comma-
+separated tags in its details. Application, company and stage notes support
+a local Markdown preview with headings, lists, emphasis, code and quotes.
+The editable source is preserved; raw HTML, remote images and embeds are not
+rendered.
+
+Week and month calendars show the count for each date. Select a date to read
+the agenda: even a dense day loads in pages of 500 entries, rather than
+loading a whole month's individual records into the window. An interview's
+type, duration and actual feedback time feed the optional
+[cohort analysis](analytics.md). See [data transfer](transfer.md) for CSV,
+Excel and full-fidelity JSON, and [local recovery](data.md) for drafts.
