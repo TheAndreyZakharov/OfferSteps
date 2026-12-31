@@ -15,6 +15,12 @@ pub struct Stage {
     questions: String,
     answers: String,
     feedback: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    feedback_at: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    kind: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    interview_rating: Option<u8>,
     rating: Option<u8>,
     preparation: Option<u8>,
     notes: String,
@@ -23,17 +29,38 @@ pub struct Stage {
     recommendations: String,
 }
 
-pub fn record(tx: &Transaction, id: i64, items: &[Stage], version: i64) -> rusqlite::Result<()> {
+pub(crate) fn validate(items: &[Stage]) -> rusqlite::Result<()> {
+    use crate::validation::{bounded, label, minute};
+    if items.len() > 256 {
+        return Err(rusqlite::Error::InvalidQuery);
+    }
     let mut seen = std::collections::HashSet::new();
     for s in items {
-        if s.name.trim().is_empty()
-            || s.key.is_empty()
+        if !label(&s.name, 512)
+            || !label(&s.key, 128)
+            || !matches!(s.kind.as_str(), "" | "interview" | "other")
+            || [&s.scheduled, &s.feedback_at]
+                .into_iter()
+                .any(|v| !v.is_empty() && !minute(v))
+            || s.minutes.is_some_and(|v| !(1..=10_080).contains(&v))
+            || [
+                &s.participants,
+                &s.questions,
+                &s.answers,
+                &s.feedback,
+                &s.notes,
+                &s.result,
+                &s.reason,
+                &s.recommendations,
+            ]
+            .into_iter()
+            .any(|v| !bounded(v, 262_144))
             || !seen.insert(&s.key)
             || !matches!(
                 s.state.as_str(),
                 "scheduled" | "passed" | "failed" | "skipped" | "pending"
             )
-            || [s.rating, s.preparation]
+            || [s.rating, s.preparation, s.interview_rating]
                 .into_iter()
                 .flatten()
                 .any(|v| !(1..=5).contains(&v))
@@ -41,11 +68,19 @@ pub fn record(tx: &Transaction, id: i64, items: &[Stage], version: i64) -> rusql
             return Err(rusqlite::Error::InvalidQuery);
         }
     }
+    Ok(())
+}
+
+pub fn record(tx: &Transaction, id: i64, items: &[Stage], version: i64) -> rusqlite::Result<()> {
+    validate(items)?;
     let previous=tx.query_row("SELECT id,snapshot FROM stage_versions WHERE application_id=? ORDER BY id DESC LIMIT 1",[id],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?))).optional()?.unwrap_or((0,"[]".into()));
     if previous.0 != version {
         return Err(rusqlite::Error::InvalidQuery);
     }
     let json = serde_json::to_string(items).map_err(|_| rusqlite::Error::InvalidQuery)?;
+    if json.len() > 4_194_304 {
+        return Err(rusqlite::Error::InvalidQuery);
+    }
     if previous.1 != json {
         tx.execute(
             "INSERT INTO stage_versions(application_id,snapshot) VALUES(?,?)",

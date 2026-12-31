@@ -59,6 +59,14 @@ fn get(db: &Connection, offset: u32, include_archive: bool) -> rusqlite::Result<
 }
 
 fn save(db: &Connection, id: i64, terms: Terms) -> rusqlite::Result<()> {
+    if (!terms.deadline.is_empty() && !crate::validation::day(&terms.deadline))
+        || !crate::validation::bounded(&terms.currency, 32)
+        || [&terms.conditions, &terms.responsibilities, &terms.prospects]
+            .into_iter()
+            .any(|s| !crate::validation::bounded(s, 1_048_576))
+    {
+        return Err(rusqlite::Error::InvalidQuery);
+    }
     let updated=db.execute(
       "UPDATE offers SET salary=?,currency=?,basis=?,deadline=?,conditions=?,responsibilities=?,prospects=?,rating=?
        WHERE application_id=?",

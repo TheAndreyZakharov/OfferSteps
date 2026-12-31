@@ -17,6 +17,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("008_timeline.sql"),
     include_str!("009_reminders.sql"),
     include_str!("010_rescheduling.sql"),
+    include_str!("011_labels.sql"),
 ];
 
 fn migrate(db: &mut Connection) -> rusqlite::Result<()> {
@@ -49,8 +50,10 @@ mod funnel;
 mod offers;
 mod reminders;
 mod stages;
+mod statuses;
 mod storage;
 mod timeline;
+mod validation;
 
 fn main() {
     tauri::Builder::default()
@@ -72,6 +75,8 @@ fn main() {
             reminders::reminder,
             reminders::save_reminder,
             reminders::update_reminder,
+            statuses::add_custom_status,
+            statuses::custom_statuses,
             applications::list,
             timeline::timeline,
             applications::board,

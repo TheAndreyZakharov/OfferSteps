@@ -19,6 +19,7 @@ pub struct Application {
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Details {
+    tags: String,
     grade: String,
     url: String,
     description: String,
@@ -118,7 +119,7 @@ fn page(conn: &Connection, filter: Filter) -> rusqlite::Result<Page> {
         _ => "id DESC",
     };
     let predicate = "archived=?1 AND (?2='' OR status=?2)
-      AND (?3='' OR instr(fold(company || char(10) || position || char(10) || notes || char(10) || source || char(10) || location || char(10) || recruiter || char(10) || grade),?3)>0)";
+      AND (?3='' OR instr(fold(company || char(10) || position || char(10) || notes || char(10) || source || char(10) || location || char(10) || recruiter || char(10) || grade || char(10) || tags),?3)>0)";
     let query = filter.query.trim().to_lowercase();
     let total = conn.query_row(
         &format!("SELECT count(*) FROM applications WHERE {predicate}"),
@@ -186,11 +187,45 @@ fn write(
     Ok(id)
 }
 
-fn write_row(
+pub(crate) fn write_row(
     tx: &rusqlite::Transaction,
     item: Application,
     stages: Option<StageEdit>,
 ) -> rusqlite::Result<i64> {
+    use crate::validation::{bounded, day, label, tags};
+    let d = &item.details;
+    let canonical_tags = tags(&d.tags)?;
+    if !label(item.company.trim(), 512)
+        || !label(item.position.trim(), 512)
+        || !bounded(&item.notes, 1_048_576)
+        || [&d.applied_on, &d.last_contact]
+            .into_iter()
+            .any(|s| !s.is_empty() && !day(s))
+        || [d.salary_min, d.salary_max, d.expected]
+            .into_iter()
+            .flatten()
+            .any(|v| !(0..=999_999_999_999).contains(&v))
+        || [
+            &d.grade,
+            &d.url,
+            &d.source,
+            &d.resume,
+            &d.currency,
+            &d.work_mode,
+            &d.location,
+            &d.outcome,
+        ]
+        .into_iter()
+        .any(|s| !bounded(s, 8192))
+        || [&d.description, &d.recruiter, &d.reason]
+            .into_iter()
+            .any(|s| !bounded(s, 1_048_576))
+    {
+        return Err(rusqlite::Error::InvalidQuery);
+    }
+    if !crate::statuses::BUILTIN.contains(&item.status.as_str()) {
+        crate::statuses::register(tx, &item.status)?;
+    }
     let values = params![
         item.company.trim(),
         item.position.trim(),
@@ -222,8 +257,8 @@ fn write_row(
         (tx.last_insert_rowid(), true, false)
     };
     let d = item.details;
-    tx.execute("UPDATE applications SET grade=?,url=?,description=?,source=?,applied_on=?,resume=?,salary_min=?,salary_max=?,expected=?,currency=?,work_mode=?,location=?,recruiter=?,last_contact=?,rating=?,company_rating=?,outcome=?,reason=?,archived=? WHERE id=?",
-        params![d.grade,d.url,d.description,d.source,d.applied_on,d.resume,d.salary_min,d.salary_max,d.expected,d.currency,d.work_mode,d.location,d.recruiter,d.last_contact,d.rating,d.company_rating,d.outcome,d.reason,item.archived,id])?;
+    tx.execute("UPDATE applications SET grade=?,url=?,description=?,source=?,applied_on=?,resume=?,salary_min=?,salary_max=?,expected=?,currency=?,work_mode=?,location=?,recruiter=?,last_contact=?,rating=?,company_rating=?,outcome=?,reason=?,archived=?,tags=? WHERE id=?",
+        params![d.grade,d.url,d.description,d.source,d.applied_on,d.resume,d.salary_min,d.salary_max,d.expected,d.currency,d.work_mode,d.location,d.recruiter,d.last_contact,d.rating,d.company_rating,d.outcome,d.reason,item.archived,canonical_tags,id])?;
     if changed {
         tx.execute(
             "INSERT INTO events(application_id,status) VALUES(?,?)",
@@ -254,23 +289,16 @@ pub struct StageEdit {
 }
 
 #[tauri::command]
-pub fn save(
-    db: State<Database>,
+pub async fn save(
+    db: State<'_, Database>,
     item: Application,
     stages: Option<StageEdit>,
 ) -> Result<i64, String> {
-    if item.company.trim().is_empty()
-        || item.position.trim().is_empty()
-        || item.status.trim().is_empty()
-        || matches!(item.status.as_str(), "archived" | "restored")
-    {
-        return Err("Missing fields".into());
-    }
     with_db(db, |conn| write(conn, item, stages))
 }
 
 #[tauri::command]
-pub fn remove(db: State<Database>, id: i64) -> Result<(), String> {
+pub async fn remove(db: State<'_, Database>, id: i64) -> Result<(), String> {
     with_db(db, |conn| {
         conn.execute("DELETE FROM applications WHERE id=?", [id])
             .map(|_| ())
@@ -286,6 +314,61 @@ pub fn history(db: State<Database>, id: i64) -> Result<Vec<(i64, String)>, Strin
         let rows = stmt.query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?;
         rows.collect()
     })
+}
+
+#[test]
+fn custom_fields_and_stage_feedback_roundtrip_without_partial_writes() {
+    let mut db = Connection::open_in_memory().unwrap();
+    super::migrate(&mut db).unwrap();
+    let app = |id: Option<i64>, day: &str| {
+        serde_json::from_value::<Application>(serde_json::json!({
+            "id":id,"company":"Demo","position":"Role","status":"Portfolio review","notes":"",
+            "details":{"tags":"Remote, remote, Senior","applied_on":day}
+        }))
+        .unwrap()
+    };
+    let stages = |when: &str| {
+        serde_json::from_value::<StageEdit>(serde_json::json!({
+        "version":0,"items":[{"key":"one","name":"Screen","state":"passed","kind":"interview",
+            "interview_rating":5,"preparation":4,"rating":3,"scheduled":when,"feedback_at":"2028-02-29T15:00"}]
+    })).unwrap()
+    };
+    let id = write(
+        &mut db,
+        app(None, "2028-02-29"),
+        Some(stages("2028-02-29T14:00")),
+    )
+    .unwrap();
+    assert!(write(&mut db, app(None, "2027-02-29"), None).is_err());
+    assert!(write(&mut db, app(None, ""), Some(stages("not a time"))).is_err());
+    let stored = db
+        .query_row(
+            &format!("{SELECT_APPLICATION} FROM applications WHERE id=?"),
+            [id],
+            read_application,
+        )
+        .unwrap();
+    assert_eq!(stored.details.tags, "Remote, Senior");
+    assert_eq!(
+        db.query_row("SELECT name FROM custom_statuses", [], |r| r
+            .get::<_, String>(0))
+            .unwrap(),
+        "Portfolio review"
+    );
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM events", [], |r| r.get::<_, u32>(0))
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        db.query_row(
+            "SELECT snapshot->>'$[0].interview_rating' FROM stage_versions",
+            [],
+            |r| r.get::<_, u32>(0)
+        )
+        .unwrap(),
+        5
+    );
 }
 
 #[test]
@@ -396,7 +479,7 @@ fn editor_payload_is_atomic_with_stage_versions() {
     assert_eq!(row, ("saved".into(), 150, "Sample question".into(), 1));
 }
 
-const SELECT_APPLICATION:&str="SELECT id,company,position,status,notes,grade,url,description,source,applied_on,resume,salary_min,salary_max,expected,currency,work_mode,location,recruiter,last_contact,rating,company_rating,outcome,reason,archived";
+const SELECT_APPLICATION:&str="SELECT id,company,position,status,notes,grade,url,description,source,applied_on,resume,salary_min,salary_max,expected,currency,work_mode,location,recruiter,last_contact,rating,company_rating,outcome,reason,archived,tags";
 
 fn read_application(r: &rusqlite::Row<'_>) -> rusqlite::Result<Application> {
     Ok(Application {
@@ -407,6 +490,7 @@ fn read_application(r: &rusqlite::Row<'_>) -> rusqlite::Result<Application> {
         notes: r.get(4)?,
         archived: r.get(23)?,
         details: Details {
+            tags: r.get(24)?,
             grade: r.get(5)?,
             url: r.get(6)?,
             description: r.get(7)?,

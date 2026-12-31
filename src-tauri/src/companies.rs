@@ -70,6 +70,9 @@ fn profile(conn: &Connection, name: &str, offset: u32) -> rusqlite::Result<Profi
 }
 
 fn save(conn: &Connection, name: &str, notes: &str, rating: Option<u8>) -> rusqlite::Result<()> {
+    if !crate::validation::label(name, 512) || !crate::validation::bounded(notes, 1_048_576) {
+        return Err(rusqlite::Error::InvalidQuery);
+    }
     if notes.trim().is_empty() && rating.is_none() {
         conn.execute("DELETE FROM company_profiles WHERE company=?", [name])?;
     } else {

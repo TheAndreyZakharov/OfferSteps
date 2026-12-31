@@ -59,7 +59,10 @@ pub async fn reminder(db: State<'_, Database>, id: i64) -> Result<Reminder, Stri
 
 fn store(db: &Connection, item: Draft) -> rusqlite::Result<()> {
     let title = item.title.trim();
-    if title.is_empty() {
+    if !crate::validation::label(title, 512)
+        || !crate::validation::minute(&item.due)
+        || item.repeat_days > 365
+    {
         return Err(rusqlite::Error::InvalidQuery);
     }
     if let Some(id) = item.id {
