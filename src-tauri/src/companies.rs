@@ -91,7 +91,7 @@ pub async fn companies(
     search: String,
     offset: u32,
 ) -> Result<Vec<Company>, String> {
-    crate::applications::with_db(db, |conn| directory(conn, &search, offset))
+    crate::db_tasks::run_db(db, move |conn| directory(conn, &search, offset)).await
 }
 
 #[tauri::command]
@@ -100,7 +100,7 @@ pub async fn company_profile(
     name: String,
     offset: u32,
 ) -> Result<Profile, String> {
-    crate::applications::with_db(db, |conn| profile(conn, &name, offset))
+    crate::db_tasks::run_db(db, move |conn| profile(conn, &name, offset)).await
 }
 
 #[tauri::command]
@@ -110,7 +110,7 @@ pub async fn save_company(
     notes: String,
     rating: Option<u8>,
 ) -> Result<(), String> {
-    crate::applications::with_db(db, |conn| save(conn, &name, &notes, rating))
+    crate::db_tasks::run_db(db, move |conn| save(conn, &name, &notes, rating)).await
 }
 
 #[test]

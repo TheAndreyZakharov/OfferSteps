@@ -1,4 +1,4 @@
-use crate::{applications::with_db, Database};
+use crate::{db_tasks::run_db, Database};
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use tauri::State;
@@ -84,12 +84,12 @@ pub async fn offers(
     offset: u32,
     include_archive: bool,
 ) -> Result<Vec<Offer>, String> {
-    with_db(db, |conn| get(conn, offset, include_archive))
+    run_db(db, move |conn| get(conn, offset, include_archive)).await
 }
 
 #[tauri::command]
 pub async fn save_offer(db: State<'_, Database>, id: i64, terms: Terms) -> Result<(), String> {
-    with_db(db, |conn| save(conn, id, terms))
+    run_db(db, move |conn| save(conn, id, terms)).await
 }
 
 #[test]

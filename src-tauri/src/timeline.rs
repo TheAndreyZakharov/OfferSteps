@@ -1,4 +1,4 @@
-use crate::{applications::with_db, Database};
+use crate::{db_tasks::run_db, Database};
 use rusqlite::{params, Connection};
 use serde::Serialize;
 use tauri::State;
@@ -68,7 +68,7 @@ pub async fn timeline(
     query: String,
     offset: u32,
 ) -> Result<Vec<Activity>, String> {
-    with_db(db, |conn| history(conn, &query, offset))
+    run_db(db, move |conn| history(conn, &query, offset)).await
 }
 
 #[test]

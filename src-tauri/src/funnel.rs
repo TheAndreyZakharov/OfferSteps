@@ -143,8 +143,7 @@ fn members(db: &Connection, f: &Filter, step: usize, offset: u32) -> rusqlite::R
 
 #[tauri::command]
 pub async fn funnel(db: State<'_, Database>, filter: Filter) -> Result<Report, String> {
-    let db = db.lock().map_err(|_| "Unavailable")?;
-    calculate(&db, &filter).map_err(|e| e.to_string())
+    crate::db_tasks::run_db(db, move |conn| calculate(conn, &filter)).await
 }
 
 #[tauri::command]
@@ -154,8 +153,7 @@ pub async fn funnel_members(
     step: usize,
     offset: u32,
 ) -> Result<Vec<Member>, String> {
-    let db = db.lock().map_err(|_| "Unavailable")?;
-    members(&db, &filter, step, offset).map_err(|e| e.to_string())
+    crate::db_tasks::run_db(db, move |conn| members(conn, &filter, step, offset)).await
 }
 
 #[test]

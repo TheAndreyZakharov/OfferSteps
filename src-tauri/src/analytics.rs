@@ -53,8 +53,7 @@ pub(super) fn calculate(conn: &Connection) -> rusqlite::Result<Metrics> {
 
 #[tauri::command]
 pub async fn metrics(db: State<'_, Database>) -> Result<Metrics, String> {
-    let conn = db.lock().map_err(|_| "Database unavailable")?;
-    calculate(&conn).map_err(|e| e.to_string())
+    crate::db_tasks::run_db(db, |conn| calculate(conn)).await
 }
 
 #[test]

@@ -1,10 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use rusqlite::Connection;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use tauri::Manager;
 
-type Database = Mutex<Connection>;
+type Database = Arc<Mutex<Connection>>;
 
 const MIGRATIONS: &[&str] = &[
     include_str!("001_initial.sql"),
@@ -46,6 +46,7 @@ mod backups;
 mod calendar;
 mod companies;
 mod dashboard;
+mod db_tasks;
 mod funnel;
 mod offers;
 mod reminders;
@@ -63,7 +64,7 @@ fn main() {
             let dir = app.path().app_local_data_dir()?;
             let mut db = storage::database(&dir)?;
             migrate(&mut db)?;
-            app.manage(Mutex::new(db));
+            app.manage(Arc::new(Mutex::new(db)));
             app.manage(transfer::ImportSlot::default());
             let state = app.state::<Database>();
             reminders::start(

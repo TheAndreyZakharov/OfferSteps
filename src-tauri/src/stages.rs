@@ -103,11 +103,10 @@ pub async fn stages(
     id: i64,
     before: Option<i64>,
 ) -> Result<Option<Version>, String> {
-    let db = db.lock().map_err(|_| "Database unavailable")?;
-    db.query_row("SELECT id,created_at,snapshot FROM stage_versions WHERE application_id=? AND id<? ORDER BY id DESC LIMIT 1",params![id,before.unwrap_or(i64::MAX)],|r|{
+    crate::db_tasks::run_db(db,move |db| db.query_row("SELECT id,created_at,snapshot FROM stage_versions WHERE application_id=? AND id<? ORDER BY id DESC LIMIT 1",params![id,before.unwrap_or(i64::MAX)],|r|{
         let data:String=r.get(2)?;
         Ok(Version{version:r.get(0)?,time:r.get(1)?,items:serde_json::from_str(&data).map_err(|_|rusqlite::Error::InvalidQuery)?})
-    }).optional().map_err(|e|e.to_string())
+    }).optional()).await
 }
 
 #[test]

@@ -75,10 +75,11 @@ pub async fn schedule(
     end: String,
     offset: Option<u32>,
 ) -> Result<Vec<Entry>, String> {
-    let conn = db.lock().map_err(|_| "Database unavailable")?;
-    validate_range(&conn, &start, &end)
-        .and_then(|_| range(&conn, &start, &end, false, offset.unwrap_or(0)))
-        .map_err(|e| e.to_string())
+    crate::db_tasks::run_db(db, move |conn| {
+        validate_range(conn, &start, &end)?;
+        range(conn, &start, &end, false, offset.unwrap_or(0))
+    })
+    .await
 }
 
 fn validate_range(db: &Connection, start: &str, end: &str) -> rusqlite::Result<()> {
@@ -118,8 +119,7 @@ pub async fn schedule_days(
     start: String,
     end: String,
 ) -> Result<Vec<(String, u32)>, String> {
-    let conn = db.lock().map_err(|_| "Database unavailable")?;
-    counts(&conn, &start, &end).map_err(|e| e.to_string())
+    crate::db_tasks::run_db(db, move |conn| counts(conn, &start, &end)).await
 }
 
 #[test]

@@ -39,13 +39,7 @@ struct Details {
     outcome: String,
     reason: String,
 }
-pub(super) fn with_db<T>(
-    db: State<Database>,
-    f: impl FnOnce(&mut Connection) -> rusqlite::Result<T>,
-) -> Result<T, String> {
-    let mut conn = db.lock().map_err(|_| "Database unavailable")?;
-    f(&mut conn).map_err(|e| e.to_string())
-}
+use crate::db_tasks::run_db;
 
 #[derive(Deserialize)]
 pub struct Filter {
@@ -146,7 +140,7 @@ fn page(conn: &Connection, filter: Filter) -> rusqlite::Result<Page> {
 
 #[tauri::command]
 pub async fn list(db: State<'_, Database>, filter: Filter) -> Result<Page, String> {
-    with_db(db, |conn| page(conn, filter))
+    run_db(db, move |conn| page(conn, filter)).await
 }
 
 #[test]
@@ -294,15 +288,16 @@ pub async fn save(
     item: Application,
     stages: Option<StageEdit>,
 ) -> Result<i64, String> {
-    with_db(db, |conn| write(conn, item, stages))
+    run_db(db, move |conn| write(conn, item, stages)).await
 }
 
 #[tauri::command]
 pub async fn remove(db: State<'_, Database>, id: i64) -> Result<(), String> {
-    with_db(db, |conn| {
+    run_db(db, move |conn| {
         conn.execute("DELETE FROM applications WHERE id=?", [id])
             .map(|_| ())
     })
+    .await
 }
 
 #[tauri::command]
@@ -311,7 +306,7 @@ pub async fn history(
     id: i64,
     offset: Option<u32>,
 ) -> Result<Vec<(i64, String)>, String> {
-    with_db(db, |conn| {
+    run_db(db, move |conn| {
         let mut stmt = conn.prepare(
             "SELECT created_at,status FROM events WHERE application_id=? ORDER BY id DESC LIMIT 101 OFFSET ?",
         )?;
@@ -319,7 +314,7 @@ pub async fn history(
             Ok((r.get(0)?, r.get(1)?))
         })?;
         rows.collect()
-    })
+    }).await
 }
 
 #[test]
@@ -521,13 +516,14 @@ fn read_application(r: &rusqlite::Row<'_>) -> rusqlite::Result<Application> {
 
 #[tauri::command]
 pub async fn application(db: State<'_, Database>, id: i64) -> Result<Application, String> {
-    with_db(db, |conn| {
+    run_db(db, move |conn| {
         conn.query_row(
             &format!("{SELECT_APPLICATION} FROM applications WHERE id=?"),
             [id],
             read_application,
         )
     })
+    .await
 }
 
 #[test]
@@ -595,6 +591,10 @@ fn measure_local_workload() {
             serde_json::json!([10000, 10000, 10000, 0, 0])
         );
         assert_eq!(data["sources"][0]["count"], 10000);
+    });
+    measure("detailed insights", &|| {
+        let report = crate::analytics::reports::report(&db, &Default::default()).unwrap();
+        assert_eq!(report["summary"]["submitted"].as_u64(), Some(10_000));
     });
     measure("dashboard", &|| {
         let data =
@@ -700,7 +700,7 @@ pub async fn change_applications(
     ids: Vec<i64>,
     change: Change,
 ) -> Result<(), String> {
-    with_db(db, |conn| patch(conn, &ids, change))
+    run_db(db, move |conn| patch(conn, &ids, change)).await
 }
 
 #[test]
@@ -820,7 +820,7 @@ pub async fn board(
     db: State<'_, Database>,
     limits: Vec<Lane>,
 ) -> Result<std::collections::HashMap<String, Page>, String> {
-    with_db(db, |conn| {
+    run_db(db, move |conn| {
         if limits.len() > 32 {
             return Err(rusqlite::Error::InvalidQuery);
         }
@@ -832,6 +832,7 @@ pub async fn board(
             })
             .collect()
     })
+    .await
 }
 
 #[test]

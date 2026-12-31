@@ -51,15 +51,15 @@ pub(super) fn overview(db: &Connection, now: &str) -> rusqlite::Result<Dashboard
 
 #[tauri::command]
 pub async fn dashboard(db: State<'_, Database>) -> Result<Dashboard, String> {
-    let db = db.lock().map_err(|_| "Unavailable")?;
-    let now: String = db
-        .query_row(
+    crate::db_tasks::run_db(db, move |db| {
+        let now: String = db.query_row(
             "SELECT strftime('%Y-%m-%dT%H:%M','now','localtime')",
             [],
             |r| r.get(0),
-        )
-        .map_err(|e| e.to_string())?;
-    overview(&db, &now).map_err(|e| e.to_string())
+        )?;
+        overview(db, &now)
+    })
+    .await
 }
 
 #[test]

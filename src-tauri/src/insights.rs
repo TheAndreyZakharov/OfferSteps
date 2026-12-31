@@ -59,7 +59,7 @@ impl InsightFilter {
     }
 }
 
-fn report(db: &Connection, filter: &InsightFilter) -> Result<Value> {
+pub(crate) fn report(db: &Connection, filter: &InsightFilter) -> Result<Value> {
     let data: String = db.query_row(&format!("{COHORT} {REPORT}"), [filter.bind(db)?], |r| {
         r.get(0)
     })?;
@@ -125,8 +125,7 @@ pub async fn insights(
     db: State<'_, Database>,
     filter: InsightFilter,
 ) -> std::result::Result<Value, String> {
-    let db = db.lock().map_err(|_| "Database unavailable")?;
-    report(&db, &filter).map_err(|e| e.to_string())
+    crate::db_tasks::run_db(db, move |conn| report(conn, &filter)).await
 }
 
 #[tauri::command]
@@ -136,10 +135,7 @@ pub async fn insight_members(
     facet: Facet,
     offset: u32,
 ) -> std::result::Result<Vec<(i64, String, String, String)>, String> {
-    let db = db.lock().map_err(|_| "Database unavailable")?;
-    facet
-        .members(&db, &filter, offset)
-        .map_err(|e| e.to_string())
+    crate::db_tasks::run_db(db, move |conn| facet.members(conn, &filter, offset)).await
 }
 
 #[cfg(test)]

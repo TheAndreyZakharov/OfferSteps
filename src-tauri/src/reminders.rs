@@ -1,4 +1,4 @@
-use crate::{applications::with_db, Database};
+use crate::{db_tasks::run_db, Database};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -56,11 +56,11 @@ fn read(r: &rusqlite::Row<'_>) -> rusqlite::Result<Reminder> {
 
 #[tauri::command]
 pub async fn reminder(db: State<'_, Database>, id: i64) -> Result<Reminder, String> {
-    with_db(db, |conn| {
+    run_db(db, move |conn| {
         conn.query_row(
         "SELECT id,application_id,title,due,repeat_days,done,company,origin FROM visible_reminders WHERE id=? AND origin IS NULL",
         [id],read)
-    })
+    }).await
 }
 
 fn store(db: &Connection, item: Draft) -> rusqlite::Result<()> {
@@ -115,11 +115,11 @@ pub async fn reminders(
     done: bool,
     offset: u32,
 ) -> Result<Vec<Reminder>, String> {
-    with_db(db, |db| list(db, done, offset))
+    run_db(db, move |db| list(db, done, offset)).await
 }
 #[tauri::command]
 pub async fn save_reminder(db: State<'_, Database>, item: Draft) -> Result<(), String> {
-    with_db(db, |db| store(db, item))
+    run_db(db, move |db| store(db, item)).await
 }
 #[tauri::command]
 pub async fn update_reminder(
@@ -127,7 +127,7 @@ pub async fn update_reminder(
     id: i64,
     action: Action,
 ) -> Result<(), String> {
-    with_db(db, |db| update(db, id, action))
+    run_db(db, move |db| update(db, id, action)).await
 }
 
 // Consume missed repeats once, then advance to the next local occurrence.

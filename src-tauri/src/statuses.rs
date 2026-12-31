@@ -1,4 +1,4 @@
-use crate::{applications::with_db, validation, Database};
+use crate::{db_tasks::run_db, validation, Database};
 use rusqlite::{Connection, OptionalExtension};
 use tauri::State;
 
@@ -54,20 +54,21 @@ fn list(conn: &Connection) -> rusqlite::Result<Vec<String>> {
 
 #[tauri::command]
 pub async fn custom_statuses(db: State<'_, Database>) -> Result<Vec<String>, String> {
-    with_db(db, |conn| list(conn))
+    run_db(db, move |conn| list(conn)).await
 }
 #[tauri::command]
 pub async fn add_custom_status(
     db: State<'_, Database>,
     name: String,
 ) -> Result<Vec<String>, String> {
-    with_db(db, |conn| {
+    run_db(db, move |conn| {
         let tx = conn.transaction()?;
         register(&tx, name.trim())?;
         let names = list(&tx)?;
         tx.commit()?;
         Ok(names)
     })
+    .await
 }
 
 #[test]
