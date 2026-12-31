@@ -10,7 +10,7 @@ const shift = (date:Date,n:number) => new Date(date.getFullYear(),date.getMonth(
 const format = (date:Date,options:Intl.DateTimeFormatOptions) => date.toLocaleDateString('ru',options)
 const weekday = (date:Date) => (date.getDay()+6)%7
 
-export function calendar(open:(id:number,steps:boolean)=>Promise<void>){
+export function calendar(open:(id:number,steps:boolean)=>Promise<void>,reminder:(id:number)=>void){
   let focus = new Date()
   let mode:Mode='month'
   let revision=0
@@ -105,13 +105,13 @@ export function calendar(open:(id:number,steps:boolean)=>Promise<void>){
       const time=document.createElement('time')
       time.textContent=item.state==='deadline'?'Весь день':item.scheduled.slice(11,16)
       const info=document.createElement('span')
-      info.textContent=item.name+' · '+item.company
+      info.textContent=[item.name,item.company].filter(Boolean).join(' · ')
       const subtitle=document.createElement('small')
-      const state=({passed:'Пройден',failed:'Не пройден',scheduled:'Назначен',pending:'В планах'} as Record<string,string>)[item.state]
+      const state=({reminder:'Напоминание',passed:'Пройден',failed:'Не пройден',scheduled:'Назначен',pending:'В планах'} as Record<string,string>)[item.state]
       subtitle.textContent=[item.position,state,item.minutes?item.minutes+' мин':''].filter(Boolean).join(' · ')
       info.append(subtitle)
       event.append(time,info)
-      event.onclick=()=>void open(item.id,item.state!=='deadline')
+      event.onclick=()=>item.state==='reminder'?reminder(item.id):void open(item.id,item.state!=='deadline')
       agenda.append(event)
     }
   }

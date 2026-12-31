@@ -7,7 +7,7 @@ type Dashboard={
   recent:[number,string,string,string,number][]
 }
 
-export async function dashboard(events:Record<string,string>,open:(id:number,steps?:boolean)=>Promise<void>,day:(date:string)=>void){
+export async function dashboard(events:Record<string,string>,open:(id:number,steps?:boolean)=>Promise<void>,day:(date:string)=>void,reminder:(id:number)=>void){
   const data=await invoke<Dashboard>('dashboard')
   const root=document.createElement('div')
   root.className='dashboard'
@@ -53,8 +53,10 @@ export async function dashboard(events:Record<string,string>,open:(id:number,ste
   }
   for(const event of data.upcoming){
     const deadline=event.state==='deadline'
-    upcoming.append(link(event.id,event.company+' · '+event.name,event.position,
-      new Date(event.scheduled+(deadline?'T12:00':'')),!deadline,deadline))
+    const btn=link(event.id,[event.company,event.name].filter(Boolean).join(' · '),event.position||'Напоминание',
+      new Date(event.scheduled+(deadline?'T12:00':'')),!deadline,deadline)
+    if(event.state==='reminder')btn.onclick=()=>reminder(event.id)
+    upcoming.append(btn)
   }
   for(const [id,company,position,key,time] of data.recent){
     recent.append(link(id,company+' · '+events[key],position,new Date(time*1000),false))

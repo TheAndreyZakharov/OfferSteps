@@ -68,6 +68,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             reminders::reminders,
+            reminders::reminder,
             reminders::save_reminder,
             reminders::update_reminder,
             applications::list,

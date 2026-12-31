@@ -64,6 +64,8 @@ try {
         return
       }
       if(command==='application')return saved.item
+      if(command==='reminder')return reminders[0]
+      if(command==='schedule'&&reminders.length)return [{id:1,name:reminders[0].title,scheduled:reminders[0].due,state:'reminder',company:'',position:''}]
       if(command==='schedule')return saved.stages.items.filter(s=>s.scheduled>=args.start&&s.scheduled<args.end).map(s=>({...s,id:1,company:saved.item.company,position:saved.item.position}))
       if(command==='history')return [[1,'saved']]
       if(command==='stages')return saved.stages
@@ -243,6 +245,12 @@ try {
   await page.fill('.task-editor [name=repeat]','7')
   await page.click('.task-editor .primary')
   await page.getByText('Повтор · 7 дн.').waitFor()
+  await page.click('#calendar')
+  await page.getByText('Сегодня').click()
+  await page.locator('.agenda button').click()
+  assert.equal(await page.inputValue('.task-editor [name=title]'),'Prepare interview')
+  await page.click('.task-editor header button')
+  await page.click('#reminders')
   await page.locator('.tasks').getByText('Готово').click()
   await page.getByText('Нет напоминаний').waitFor()
   await page.selectOption('.tasks select','done')

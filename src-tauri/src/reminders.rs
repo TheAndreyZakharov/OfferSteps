@@ -31,19 +31,30 @@ fn list(db: &Connection, done: bool, offset: u32) -> rusqlite::Result<Vec<Remind
         "SELECT id,application_id,title,due,repeat_days,done,company,origin
         FROM visible_reminders WHERE done=?1 ORDER BY due,id LIMIT 51 OFFSET ?2",
     )?;
-    let rows = stmt.query_map(params![done, offset], |r| {
-        Ok(Reminder {
-            id: r.get(0)?,
-            application: r.get(1)?,
-            title: r.get(2)?,
-            due: r.get(3)?,
-            repeat_days: r.get(4)?,
-            done: r.get(5)?,
-            company: r.get(6)?,
-            origin: r.get(7)?,
-        })
-    })?;
+    let rows = stmt.query_map(params![done, offset], read)?;
     rows.collect()
+}
+
+fn read(r: &rusqlite::Row<'_>) -> rusqlite::Result<Reminder> {
+    Ok(Reminder {
+        id: r.get(0)?,
+        application: r.get(1)?,
+        title: r.get(2)?,
+        due: r.get(3)?,
+        repeat_days: r.get(4)?,
+        done: r.get(5)?,
+        company: r.get(6)?,
+        origin: r.get(7)?,
+    })
+}
+
+#[tauri::command]
+pub async fn reminder(db: State<'_, Database>, id: i64) -> Result<Reminder, String> {
+    with_db(db, |conn| {
+        conn.query_row(
+        "SELECT id,application_id,title,due,repeat_days,done,company,origin FROM visible_reminders WHERE id=? AND origin IS NULL",
+        [id],read)
+    })
 }
 
 fn store(db: &Connection, item: Draft) -> rusqlite::Result<()> {

@@ -40,6 +40,9 @@ fn range(db: &Connection, start: &str, end: &str, upcoming: bool) -> rusqlite::R
          FROM offers o JOIN applications a ON a.id=o.application_id
          WHERE a.archived=0 AND a.status='offer'
            AND o.deadline>=substr(?1,1,10) AND o.deadline<?2
+         UNION ALL
+         SELECT id,coalesce(company,''),coalesce(position,''),title,due,NULL,'reminder',0
+         FROM visible_reminders WHERE origin IS NULL AND NOT done AND due>=?1 AND due<?2
          ORDER BY 5,1,8 LIMIT CASE WHEN ?3 THEN 5 ELSE -1 END",
     )?;
     let entries = stmt.query_map(rusqlite::params![start, end, upcoming], |r| {
@@ -104,4 +107,26 @@ fn offer_deadlines_last_through_the_entire_local_day() {
     db.execute("UPDATE applications SET status='accepted'", [])
         .unwrap();
     assert!(query(&db, "2027-01-01", "2027-01-02").unwrap().is_empty());
+}
+
+#[test]
+fn calendar_omits_completed_and_automatic_reminders() {
+    let mut db = Connection::open_in_memory().unwrap();
+    crate::migrate(&mut db).unwrap();
+    db.execute_batch(
+        "INSERT INTO applications(company,position,status) VALUES('A','X','offer');
+      INSERT INTO reminders(application_id,title,due,done,origin) VALUES
+      (NULL,'General','2027-01-01T13:00',0,NULL),
+      (1,'Follow-up','2027-01-01T15:00',0,NULL),
+      (1,'Offer','2027-01-01T09:00',0,'offer'),
+      (1,'Done','2027-01-01T11:00',1,NULL);",
+    )
+    .unwrap();
+    let data = query(&db, "2027-01-01", "2027-01-02").unwrap();
+    assert_eq!(data.len(), 2);
+    assert_eq!(data[0].name, "General");
+    assert_eq!(data[1].company, "A");
+    db.execute("UPDATE applications SET archived=1", [])
+        .unwrap();
+    assert_eq!(next(&db, "2027-01-01T12:00").unwrap().len(), 1);
 }

@@ -170,7 +170,7 @@ const activity=timeline(events,openApplication)
 const comparison=offers(stages,openApplication)
 const directory=companies(events,openApplication)
 const kanban=board(stages,openApplication)
-const schedule=calendar(openApplication)
+const schedule=calendar(openApplication,tasks.open)
 const report=funnel(openApplication)
 function showPage(page:string,title:string){
   clearTimeout(timer)
@@ -188,7 +188,7 @@ button('dashboard').onclick=async()=>{
     const view=await dashboard(events,openApplication,date=>{
       report.selectDay(date)
       button('analytics').click()
-    })
+    },tasks.open)
     if(seq===request)panel.replaceChildren(view)
   }catch{if(seq===request)panel.textContent='Не удалось загрузить обзор'}
 }

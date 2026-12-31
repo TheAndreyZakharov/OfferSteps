@@ -67,6 +67,7 @@ export function reminders(open:(id:number)=>Promise<void>,navigate:()=>void){
         }})
         modal.close()
         if(root.isConnected){state.value='active';offset=0;await refresh()}
+        else document.querySelector<HTMLButtonElement>('nav [aria-pressed=true]:is(#calendar,#dashboard)')?.click()
       }catch{modal.querySelector('p')!.textContent='Не удалось сохранить. Проверьте название и дату.'}
       finally{save.disabled=false}
     }
@@ -126,5 +127,12 @@ export function reminders(open:(id:number)=>Promise<void>,navigate:()=>void){
       next.disabled=entries.length<=50
     }catch{if(seq===revision)message.textContent='Не удалось получить напоминания'}
   }
-  return {root,refresh,edit}
+  async function openTask(id:number){
+    const current=revision
+    try{
+      const item=await invoke<Reminder>('reminder',{id})
+      if(current===revision&&!document.querySelector('dialog[open]'))edit(item)
+    }catch{navigate()}
+  }
+  return {root,refresh,edit,open:openTask}
 }
