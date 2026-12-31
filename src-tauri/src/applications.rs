@@ -157,7 +157,11 @@ fn search_filters_before_pagination() {
     assert_eq!(page(&db, filter(0, "%")).unwrap().total, 0);
 }
 
-fn write(conn: &mut Connection, item: Application) -> rusqlite::Result<i64> {
+fn write(
+    conn: &mut Connection,
+    item: Application,
+    stages: Option<StageEdit>,
+) -> rusqlite::Result<i64> {
     let tx = conn.transaction()?;
     let values = params![
         item.company.trim(),
@@ -197,19 +201,32 @@ fn write(conn: &mut Connection, item: Application) -> rusqlite::Result<i64> {
             params![id, item.status],
         )?;
     }
+    if let Some(edit) = stages {
+        super::stages::record(&tx, id, &edit.items, edit.version)?;
+    }
     tx.commit()?;
     Ok(id)
 }
 
+#[derive(Deserialize)]
+pub struct StageEdit {
+    version: i64,
+    items: Vec<super::stages::Stage>,
+}
+
 #[tauri::command]
-pub fn save(db: State<Database>, item: Application) -> Result<i64, String> {
+pub fn save(
+    db: State<Database>,
+    item: Application,
+    stages: Option<StageEdit>,
+) -> Result<i64, String> {
     if item.company.trim().is_empty()
         || item.position.trim().is_empty()
         || item.status.trim().is_empty()
     {
         return Err("Missing fields".into());
     }
-    with_db(db, |conn| write(conn, item))
+    with_db(db, |conn| write(conn, item, stages))
 }
 
 #[tauri::command]
@@ -243,9 +260,9 @@ fn tracks_status_changes_only() {
         notes: String::new(),
         details: Details::default(),
     };
-    let id = write(&mut db, item(None, "saved")).unwrap();
-    write(&mut db, item(Some(id), "saved")).unwrap();
-    write(&mut db, item(Some(id), "applied")).unwrap();
+    let id = write(&mut db, item(None, "saved"), None).unwrap();
+    write(&mut db, item(Some(id), "saved"), None).unwrap();
+    write(&mut db, item(Some(id), "applied"), None).unwrap();
     let count = |db: &Connection| {
         db.query_row("SELECT count(*) FROM events", [], |r| r.get::<_, i64>(0))
             .unwrap()
@@ -253,7 +270,7 @@ fn tracks_status_changes_only() {
     assert_eq!(count(&db), 2);
     db.execute("DELETE FROM applications", []).unwrap();
     assert_eq!(count(&db), 0);
-    assert!(write(&mut db, item(Some(id), "offer")).is_err());
+    assert!(write(&mut db, item(Some(id), "offer"), None).is_err());
 }
 
 #[test]
@@ -274,8 +291,8 @@ fn invalid_salary_rolls_back_the_entire_change() {
             ..Default::default()
         },
     };
-    let id = write(&mut db, item(None, 200)).unwrap();
-    assert!(write(&mut db, item(Some(id), 50)).is_err());
+    let id = write(&mut db, item(None, 200), None).unwrap();
+    assert!(write(&mut db, item(Some(id), 50), None).is_err());
     let data = page(
         &db,
         Filter {

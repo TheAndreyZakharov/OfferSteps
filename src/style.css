@@ -75,3 +75,8 @@ dialog input,dialog textarea {scroll-margin:88px}
 #details details div {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
 .wide {grid-column:1/-1}
 td small {display:block;margin:4px 0 0}
+#steps>summary {font-weight:600}
+#steps p {white-space:pre-wrap;overflow-wrap:anywhere;color:var(--muted)}
+#steps button {margin:8px 6px 0 0;font-size:12px;padding:7px 10px}
+#steps details {padding:12px;border:1px solid var(--line);border-radius:10px;overflow-wrap:anywhere}
+.stage-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}

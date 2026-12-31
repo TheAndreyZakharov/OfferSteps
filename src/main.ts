@@ -1,3 +1,4 @@
+import { stageEditor } from './stages'
 import { detailsEditor, type Details } from './details'
 import { analytics } from './analytics'
 import { invoke } from '@tauri-apps/api/core'
@@ -33,12 +34,14 @@ document.body.innerHTML = `
 <label>Должность<input id="position" required pattern=".*\\S.*"></label>
 <label>Статус<select id="status"></select></label>
 <label>Заметки<textarea id="notes" rows="4"></textarea></label>
+<details id="steps"><summary>Этапы отбора</summary></details>
 <div id="details"></div>
 <details id="history"><summary>История статусов</summary><ol></ol></details>
 <footer><button type="button" id="delete">Удалить</button><button class="primary">Сохранить</button></footer>
 </form></dialog>`
 const el = <T extends HTMLElement = HTMLElement>(selector:string) => document.querySelector<T>(selector)!
 const button = (id:string) => el<HTMLButtonElement>('#'+id)
+const steps = stageEditor(el<HTMLDetailsElement>("#steps"))
 const editor = detailsEditor(el('#details'))
 const modal = el<HTMLDialogElement>('dialog')
 const status = el<HTMLSelectElement>('#status')
@@ -65,6 +68,7 @@ let current:number|null=null
 function edit(item:Item={id:null,company:'',position:'',status:'saved',notes:'',details:{}}){
   current=item.id
   editor.reset(item.details)
+  void steps.reset(item.id)
   el('dialog h2').textContent=current?'Карточка вакансии':'Новая вакансия'
   company.value=item.company
   position.value=item.position
@@ -160,7 +164,7 @@ async function update(deleting:boolean){
   try{
     if(deleting)await invoke('remove',{id:current})
     else{
-      await invoke('save',{item:{id:current,company:company.value,position:position.value,status:status.value,notes:notes.value,details:editor.read()}})
+      await invoke('save',{stages:steps.read(),item:{id:current,company:company.value,position:position.value,status:status.value,notes:notes.value,details:editor.read()}})
       if(!current || archived!==(status.value==='archived')){offset=0;search.value=filter.value=''}
       archived=status.value==='archived'
     }

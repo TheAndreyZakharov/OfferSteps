@@ -29,17 +29,21 @@ fn migrate(db: &mut Connection) -> rusqlite::Result<()> {
         CREATE INDEX events_application ON events(application_id, id);
         PRAGMA user_version = 1;",
         )?,
-        1 | 2 => (),
+        1..=3 => (),
         _ => return Err(rusqlite::Error::InvalidQuery),
     }
     if version < 2 {
         tx.execute_batch(include_str!("002_details.sql"))?;
+    }
+    if version < 3 {
+        tx.execute_batch(include_str!("003_stages.sql"))?;
     }
     tx.commit()
 }
 
 mod analytics;
 mod applications;
+mod stages;
 
 fn main() {
     tauri::Builder::default()
@@ -56,6 +60,7 @@ fn main() {
             applications::save,
             applications::remove,
             applications::history,
+            stages::stages,
             analytics::metrics
         ])
         .run(tauri::generate_context!())

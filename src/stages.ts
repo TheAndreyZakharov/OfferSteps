@@ -1,0 +1,145 @@
+import { invoke } from '@tauri-apps/api/core'
+
+type Stage = Record<string,string|number|null> & {key:string,name:string,state:string,scheduled:string}
+type Version = {version:number,time:number,items:Stage[]}
+const states = {pending:'В планах',scheduled:'Назначен',passed:'Пройден',failed:'Не пройден',skipped:'Пропущен'}
+const fields = [
+  ['scheduled','Дата и время','datetime-local'], ['minutes','Длительность, мин','number'],
+  ['participants','Участники'], ['questions','Вопросы'], ['answers','Мои ответы'],
+  ['feedback','Обратная связь'], ['rating','Выступление · 1–5','number'],
+  ['preparation','Подготовка · 1–5','number'], ['notes','Заметки'], ['result','Результат'],
+  ['reason','Причина отказа'], ['recommendations','Что подготовить']
+]
+function action(text:string,run:()=>void) {
+  const btn=document.createElement('button')
+  btn.type='button'
+  btn.textContent=text
+  btn.onclick=run
+  return btn
+}
+
+export function stageEditor(root:HTMLDetailsElement){
+  let version=0, items:Stage[]=[], generation=0, ready=false
+  const caption=document.createElement('p')
+  const list=document.createElement('div')
+  const tools=document.createElement('div')
+  const history=document.createElement('div')
+  root.append(caption,list,tools,history)
+  function summarize(){
+    const done=items.filter(s=>s.state==='passed').length
+    const active=items.filter(s=>['pending','scheduled'].includes(s.state))
+    const next=active.map(s=>s.scheduled).filter(Boolean).sort()[0]
+    caption.textContent=items.length ? [
+      'Пройдено '+done+' из '+items.length,
+      active[0]?.name,
+      next ? new Date(next).toLocaleString('ru',{dateStyle:'short',timeStyle:'short'}) : ''
+    ].filter(Boolean).join(' · ') : 'Добавьте этапы в порядке прохождения'
+  }
+  function render(open?:Stage){
+    summarize()
+    list.replaceChildren()
+    items.forEach((s,i)=>{
+      const section=document.createElement('details')
+      const summary=document.createElement('summary')
+      const title=()=>summary.textContent=(i+1)+'. '+(s.name||'Новый этап')+' · '+states[s.state as keyof typeof states]
+      title()
+      section.open=s===open
+      section.append(summary)
+      const grid=document.createElement('div')
+      grid.className='stage-grid'
+      for(const [key,label,type] of [['name','Этап','text'],['state','Статус','select'],...fields]){
+        const field=document.createElement('label')
+        field.textContent=label
+        const input=type==='select'?document.createElement('select'):type?document.createElement('input'):document.createElement('textarea')
+        if(input instanceof HTMLSelectElement){
+          for(const [k,v] of Object.entries(states))input.add(new Option(v,k))
+        }else if(input instanceof HTMLInputElement){
+          input.type=type
+          if(key==='name'){input.required=true;input.pattern='.*\\S.*'}
+          if(type==='number'){input.min='1';input.max=key==='minutes'?'10080':'5'}
+        }
+        input.value=String(s[key]??'')
+        input.oninput=()=>{
+          s[key]=type==='number'?(input.value?Number(input.value):null):input.value
+          title()
+          summarize()
+        }
+        input.oninvalid=()=>{section.open=true;root.open=true}
+        field.append(input)
+        grid.append(field)
+      }
+      const move=(to:number)=>{
+        items.splice(i,1)
+        items.splice(to,0,s)
+        render(s)
+      }
+      const up=action('↑ Выше',()=>move(i-1))
+      const down=action('↓ Ниже',()=>move(i+1))
+      up.disabled=i===0
+      down.disabled=i===items.length-1
+      section.append(grid,up,down,action('Убрать этап',()=>{
+        items.splice(i,1)
+        render()
+        const undo=action('Вернуть «'+(s.name||'Новый этап')+'»',()=>{
+          items.splice(i,0,s)
+          undo.remove()
+          render(s)
+        })
+        list.after(undo)
+      }))
+      list.append(section)
+    })
+  }
+  function add(name:string){
+    const stage={key:crypto.randomUUID(),name,state:'pending',scheduled:''}
+    items.push(stage)
+    render(stage)
+    list.querySelector<HTMLInputElement>('details[open] input')?.focus()
+  }
+  async function previous(id:number,before:number,seq:number){
+    const older=await invoke<Version|null>('stages',{id,before})
+    if(seq!==generation)return
+    if(!older){history.append('Начало истории');return}
+    const box=document.createElement('details')
+    const title=document.createElement('summary')
+    title.textContent=new Date(older.time*1000).toLocaleString('ru')+' · '+older.items.length+' этапов'
+    box.append(title)
+    for(const stage of older.items){
+      const p=document.createElement('p')
+      p.textContent=[stage.name,states[stage.state as keyof typeof states],...fields.filter(([k])=>stage[k]).map(([k,l])=>l+' — '+stage[k])].join('\n')
+      box.append(p)
+    }
+    history.append(box)
+    more(id,older.version,seq)
+  }
+  function more(id:number,before:number,seq:number){
+    const btn=action('Предыдущая версия',()=>{
+      btn.remove()
+      previous(id,before,seq).catch(()=>{if(seq===generation)history.append('Не удалось загрузить историю')})
+    })
+    history.append(btn)
+  }
+  return {
+    async reset(id:number|null){
+      const seq=++generation
+      ready=false
+      root.open=false
+      root.replaceChildren(root.querySelector("summary")!,caption,list,tools,history)
+      list.replaceChildren()
+      tools.replaceChildren()
+      history.replaceChildren()
+      caption.textContent='Загрузка…'
+      try{
+        const data=id ? await invoke<Version|null>('stages',{id,before:null}):null
+        if(seq!==generation)return
+        version=data?.version??0
+        items=data?.items??[]
+        ready=true
+        render()
+        tools.append(action('＋ Этап',()=>add('')),action('＋ HR-скрининг',()=>add('HR-скрининг')),action('＋ Техинтервью',()=>add('Техническое интервью')))
+        if(id&&version)more(id,version,seq)
+      }catch{if(seq===generation)caption.textContent='Этапы недоступны. Откройте карточку заново.'}
+    },
+    read:()=>ready?{items,version}:null
+  }
+}
