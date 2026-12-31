@@ -1,0 +1,88 @@
+use crate::{calendar, Database};
+use rusqlite::Connection;
+use serde::Serialize;
+use tauri::State;
+
+#[derive(Serialize)]
+pub struct Dashboard {
+    activity: Vec<(String, u32)>,
+    upcoming: Vec<calendar::Entry>,
+    recent: Vec<(i64, String, String, String, i64)>,
+    active: u32,
+    offers: u32,
+    awaiting: u32,
+}
+
+fn overview(db: &Connection, now: &str) -> rusqlite::Result<Dashboard> {
+    let (active,offers,awaiting)=db.query_row(
+      "SELECT count(*) FILTER(WHERE status IN ('applied','review','invited','scheduled','interviewed','waiting','task','negotiation','offer')),
+              count(*) FILTER(WHERE status='offer'),count(*) FILTER(WHERE status='waiting')
+       FROM applications WHERE archived=0",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?;
+    let mut stmt=db.prepare(
+      "WITH RECURSIVE days(day) AS (
+          SELECT date(?1,'-13 days') UNION ALL SELECT date(day,'+1 day') FROM days WHERE day<date(?1)
+       ), submitted AS (
+          SELECT application_id,date(min(created_at),'unixepoch','localtime') day FROM events WHERE status='applied' GROUP BY application_id
+       ), daily AS (
+          SELECT coalesce(nullif(a.applied_on,''),s.day) day,count(*) n FROM applications a
+          LEFT JOIN submitted s ON s.application_id=a.id GROUP BY 1
+       )
+       SELECT days.day,coalesce(daily.n,0) FROM days LEFT JOIN daily USING(day) ORDER BY days.day")?;
+    let activity = stmt
+        .query_map([now], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut stmt = db.prepare(
+        "SELECT a.id,a.company,a.position,e.status,e.created_at FROM events e
+       JOIN applications a ON a.id=e.application_id ORDER BY e.id DESC LIMIT 6",
+    )?;
+    let recent = stmt
+        .query_map([], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(Dashboard {
+        activity,
+        active,
+        offers,
+        awaiting,
+        recent,
+        upcoming: calendar::next(db, now)?,
+    })
+}
+
+#[tauri::command]
+pub async fn dashboard(db: State<'_, Database>) -> Result<Dashboard, String> {
+    let db = db.lock().map_err(|_| "Unavailable")?;
+    let now: String = db
+        .query_row(
+            "SELECT strftime('%Y-%m-%dT%H:%M','now','localtime')",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    overview(&db, &now).map_err(|e| e.to_string())
+}
+
+#[test]
+fn activity_crosses_year_boundary_and_excludes_finished_meetings() {
+    let mut db = Connection::open_in_memory().unwrap();
+    crate::migrate(&mut db).unwrap();
+    db.execute_batch(
+        r#"INSERT INTO applications(company,position,status,applied_on,archived) VALUES
+     ('A','X','offer','2026-12-31',0),('B','Y','waiting','2027-01-01',0),
+     ('C','Z','offer','2027-01-01',1),('D','Z','saved','',0);
+     INSERT INTO events(application_id,status) VALUES (1,'applied'),(1,'offer');
+     INSERT INTO stage_versions(application_id,snapshot) VALUES
+     (2,'[{"name":"Past","scheduled":"2027-01-01T09:00","state":"scheduled"},
+         {"name":"Done","scheduled":"2027-01-01T13:00","state":"passed"},
+         {"name":"Next","scheduled":"2027-01-02T12:00","state":"pending"}]');"#,
+    )
+    .unwrap();
+    let data = overview(&db, "2027-01-01T12:00").unwrap();
+    assert_eq!((data.active, data.offers, data.awaiting), (2, 1, 1));
+    assert_eq!(data.activity.len(), 14);
+    assert_eq!(data.activity[12].1, 1);
+    assert_eq!(data.activity[13].1, 2);
+    assert_eq!(data.upcoming.len(), 1);
+    assert_eq!(data.recent[0].3, "offer");
+}

@@ -15,6 +15,14 @@ pub struct Entry {
 }
 
 pub(super) fn query(db: &Connection, start: &str, end: &str) -> rusqlite::Result<Vec<Entry>> {
+    range(db, start, end, false)
+}
+
+pub(super) fn next(db: &Connection, start: &str) -> rusqlite::Result<Vec<Entry>> {
+    range(db, start, "9999-12-31", true)
+}
+
+fn range(db: &Connection, start: &str, end: &str, upcoming: bool) -> rusqlite::Result<Vec<Entry>> {
     let mut stmt = db.prepare(
         "SELECT a.id,a.company,a.position,
             j.value->>'name', j.value->>'scheduled', j.value->>'minutes', j.value->>'state'
@@ -25,9 +33,11 @@ pub(super) fn query(db: &Connection, start: &str, end: &str) -> rusqlite::Result
          CROSS JOIN json_each(v.snapshot) j
          WHERE a.archived=0 AND j.value->>'state'!='skipped'
            AND j.value->>'scheduled'>=?1 AND j.value->>'scheduled'<?2
-         ORDER BY 5, a.id, j.key",
+           AND (NOT ?3 OR (j.value->>'state' IN ('pending','scheduled')
+             AND a.status NOT IN ('closed','rejected','withdrawn','accepted','declined')))
+         ORDER BY 5, a.id, j.key LIMIT CASE WHEN ?3 THEN 5 ELSE -1 END",
     )?;
-    let entries = stmt.query_map([start, end], |r| {
+    let entries = stmt.query_map(rusqlite::params![start, end, upcoming], |r| {
         Ok(Entry {
             id: r.get(0)?,
             company: r.get(1)?,

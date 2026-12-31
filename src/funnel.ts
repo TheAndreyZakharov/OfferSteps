@@ -150,5 +150,9 @@ export function funnel(open:(id:number)=>Promise<void>){
     panel.append(outcomes,element('p','Незавершённые процессы входят в число откликов. При малой выборке сравнивайте абсолютные значения. Нажмите на группу, чтобы отфильтровать воронку.'),
       comparison('Источники вакансий',data.sources,'source'),comparison('Версии резюме',data.resumes,'resume'))
   }
-  return {root,refresh}
+  function selectDay(date:string){
+    from.value=until.value=date
+    source=resume=null
+  }
+  return {root,refresh,selectDay}
 }

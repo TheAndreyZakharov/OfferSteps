@@ -1,3 +1,4 @@
+import { dashboard } from './dashboard'
 import { funnel } from './funnel'
 import { backups } from './backups'
 import { calendar } from './calendar'
@@ -19,7 +20,7 @@ const stages:Record<string,string> = {
 }
 document.body.innerHTML = `
 <aside><strong><img src="${logo}" width="32" alt="">OfferSteps</strong>
-<nav><button id="active">Вакансии</button><button id="calendar">Календарь</button><button id="archive">Архив</button><button id="analytics">Аналитика</button><button id="backups">Данные</button></nav>
+<nav><button id="dashboard">Обзор</button><button id="active">Вакансии</button><button id="calendar">Календарь</button><button id="archive">Архив</button><button id="analytics">Аналитика</button><button id="backups">Данные</button></nav>
 <small>● &nbsp; Данные на устройстве</small></aside>
 <main>
 <header><h1></h1><button class="primary" id="add">＋ Вакансия</button></header>
@@ -97,6 +98,7 @@ function edit(item:Item={id:null,archived:false,company:'',position:'',status:'s
 }
 async function load(){
   const seq=++request
+  button('dashboard').ariaPressed='false'
   button('analytics').ariaPressed='false'
   button('backups').ariaPressed='false'
   button('calendar').ariaPressed='false'
@@ -169,6 +171,18 @@ function showPage(page:string,title:string){
   el('.tools').hidden=el('main footer').hidden=true
   return seq
 }
+button('dashboard').onclick=async()=>{
+  const seq=showPage('dashboard','Обзор')
+  const panel=el('section')
+  panel.textContent='Загрузка…'
+  try{
+    const view=await dashboard(events,openApplication,date=>{
+      report.selectDay(date)
+      button('analytics').click()
+    })
+    if(seq===request)panel.replaceChildren(view)
+  }catch{if(seq===request)panel.textContent='Не удалось загрузить обзор'}
+}
 button('backups').onclick=()=>{
   showPage('backups','Данные')
   el('section').replaceChildren(backups())
@@ -217,7 +231,8 @@ async function update(deleting:boolean){
       archived=archiveOption.checked
     }
     modal.close()
-    if(report.root.isConnected)button('analytics').click()
+    if(button('dashboard').ariaPressed==='true')button('dashboard').click()
+    else if(report.root.isConnected)button('analytics').click()
     else if(schedule.root.isConnected)await schedule.refresh()
     else await load()
   }catch{alert('Не удалось записать изменения. Попробуйте ещё раз.')}

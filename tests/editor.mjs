@@ -19,6 +19,12 @@ try {
   await page.addInitScript(()=>{
     let saved
     window.__TAURI_INTERNALS__={invoke:async(command,args)=>{
+      if(command==='dashboard')return {
+        activity:Array.from({length:14},(_,i)=>['2026-12-'+(18+i),i%5]),
+        active:8,awaiting:2,offers:1,
+        upcoming:[{id:1,scheduled:'2027-01-02T11:00',company:'Synthetic',position:'Engineer',name:'Screen'}],
+        recent:[[1,'Synthetic','Engineer','offer',1798710000]]
+      }
       if(command==='funnel')return {
         counts:[10,4,2,3,1],overlap:[4,2,1,1],open:2,rejected:3,withdrawn:1,silent:2,
         sources:[{name:'Board',count:10,invited:4,offers:3}],resumes:[{name:'CV 1',count:10,invited:4,offers:3}]
@@ -125,6 +131,17 @@ try {
   await page.locator('.chips button').waitFor()
   await page.getByText('Сбросить',{exact:true}).click()
   assert.equal(await page.locator('.chips button').count(),0)
+  await page.click('#dashboard')
+  await page.waitForSelector('.activity button')
+  await checkLayout('dashboard')
+  assert.equal(await page.locator('.activity button').count(),14)
+  await page.locator('.columns button').first().click()
+  assert(await page.isVisible('#steps[open]'))
+  await page.click('#cancel')
+  await page.locator('.activity button').last().click()
+  await page.waitForSelector('button.step')
+  assert.equal(await page.locator('.period input').first().inputValue(),'2026-12-31')
+  assert.equal(await page.locator('.period input').last().inputValue(),'2026-12-31')
   assert.deepEqual(errors,[])
   console.log('Editor checks passed')
 } finally {

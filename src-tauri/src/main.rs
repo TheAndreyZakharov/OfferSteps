@@ -48,6 +48,7 @@ mod analytics;
 mod applications;
 mod backups;
 mod calendar;
+mod dashboard;
 mod funnel;
 mod stages;
 
@@ -63,6 +64,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             applications::list,
+            dashboard::dashboard,
             backups::backups,
             applications::application,
             calendar::schedule,
