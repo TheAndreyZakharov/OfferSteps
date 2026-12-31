@@ -36,3 +36,12 @@
   confirmation preview. Hardened snapshot validation and private file access.
 - Added manual packaging for macOS, Windows and Linux without publishing a
   release or requiring a paid signing account.
+- Added explicit recruitment-stage progression, status aging, bottleneck
+  drill-downs and accessible proportional funnel graphics.
+- Added a complete, multi-sheet Excel export of the local recruitment
+  dataset, including history and detailed stage records.
+- Added a separately identified Apple silicon DEV app with initial synthetic
+  data, persistent isolated preferences and notifications disabled.
+- Added a hybrid release process with local Apple silicon packages and
+  native Windows/Linux builds, one combined archive and verified SHA-256
+  manifests for all three platforms.
