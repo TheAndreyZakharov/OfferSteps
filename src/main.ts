@@ -1,4 +1,6 @@
 import { t, language, setLanguage } from './locale'
+import {statusCatalog} from './status-catalog'
+import {recordHistory} from './record-history'
 import {insights} from './insights'
 import {transfer} from './transfer'
 import {noteEditor} from './markdown'
@@ -22,14 +24,14 @@ import './style.css'
 import './workspace.css'
 
 type Item = { id:number|null, archived:boolean, company:string, position:string, status:string, notes:string, details:Details }
-const stages:Record<string,string> = {
+const stages:Record<string,string> = Object.assign(Object.create(null),{
   saved:t("Сохранена"), applied:t("Отклик отправлен"), review:t("На рассмотрении"),
   invited:t("Приглашение"), scheduled:t("Интервью назначено"), interviewed:t("Интервью пройдено"),
   waiting:t("Ожидание ответа"), task:t("Тестовое задание"), negotiation:t("Переговоры"),
   offer:t("Получен оффер"), accepted:t("Оффер принят"), declined:t("Оффер отклонён"),
   rejected:t("Отказ работодателя"), withdrawn:t("Отказ кандидата"), silent:t("Нет ответа"),
   closed:t("Закрыта")
-}
+})
 document.documentElement.lang=language
 document.body.innerHTML = `
 <a class="skip" href="#workspace">${t("К содержимому")}</a>
@@ -54,6 +56,7 @@ document.body.innerHTML = `
 <label>${t("Компания")}<input id="company" required autofocus pattern=".*\\S.*"></label>
 <label>${t("Должность")}<input id="position" required pattern=".*\\S.*"></label>
 <label>${t("Статус")}<select id="status"></select></label>
+<div id="status-tools"></div>
 <label class="archive-option" id="follow-up" hidden><input type="checkbox"> ${t("Предложить письмо через 24 часа после сохранения")}</label>
 <button type="button" id="remind">${t("＋ Напоминание по вакансии")}</button>
 <label class="archive-option"><input type="checkbox" id="archived"> ${t("В архиве")}</label>
@@ -75,7 +78,7 @@ const steps = stageEditor(el<HTMLDetailsElement>("#steps"))
 const editor = detailsEditor(el('#details'))
 const modal = el<HTMLDialogElement>('#editor')
 const archiveOption=el<HTMLInputElement>('#archived')
-const events:Record<string,string>={...stages,archived:t("Перенесена в архив"),restored:t("Возвращена из архива")}
+const events:Record<string,string>=Object.assign(Object.create(null),{...stages,archived:t("Перенесена в архив"),restored:t("Возвращена из архива")})
 const status = el<HTMLSelectElement>('#status')
 const company = el<HTMLInputElement>('#company')
 const position = el<HTMLInputElement>('#position')
@@ -87,6 +90,10 @@ const sort=el<HTMLSelectElement>('#sort')
 try{const saved=localStorage.getItem('offersteps.sort');if(saved&&Array.from(sort.options).some(o=>o.value===saved))sort.value=saved}catch{}
 const search=el<HTMLInputElement>('#search')
 for(const [key,value] of Object.entries(stages)) filter.add(new Option(value,key))
+const catalog=statusCatalog(el('#status-tools'),status,filter,stages,events)
+const resetHistory=recordHistory(el<HTMLDetailsElement>('#history'),events)
+window.addEventListener('offersteps-imported',()=>void catalog.refresh())
+const catalogReady=catalog.refresh()
 let timer=0
 function refresh(){
   offset=0
@@ -113,6 +120,7 @@ function edit(item:Item={id:null,archived:false,company:'',position:'',status:'s
   resetNotePreview()
   notes.value=item.notes
   archiveOption.checked=item.archived
+  if(!Array.from(status.options).some(option=>option.value===item.status))status.add(new Option(item.status,item.status))
   status.value=item.status
   el('#follow-up').hidden=true
   el<HTMLInputElement>('#follow-up input').checked=false
@@ -120,17 +128,8 @@ function edit(item:Item={id:null,archived:false,company:'',position:'',status:'s
   button('remind').hidden=!current||item.archived
   button('remind').onclick=()=>tasks.edit(undefined,item.id,item.company)
   button('delete').hidden=!current
-  el('#history').hidden=!current
-  el<HTMLDetailsElement>('#history').open=false
-  el('#history ol').replaceChildren()
-  if(current) invoke<[number,string][]>('history',{id:current}).then(rows=>{
-    if(current!==item.id)return
-    el('#history ol').replaceChildren(...rows.map(([time,key])=>{
-      const li=document.createElement('li')
-      li.textContent=new Date(time*1000).toLocaleString(language)+' · '+events[key]
-      return li
-    }))
-  }).catch(()=>el('#history ol').textContent=t("Ошибка загрузки истории"))
+  catalog.reset()
+  resetHistory(current)
   modal.showModal()
 }
 async function load(){
@@ -145,6 +144,7 @@ async function load(){
     const {items:rows,total}=await invoke<{items:Summary[],total:number}>('list',{filter:{
       offset,archived,status:filter.value,query:search.value,sort:sort.value
     }})
+    await catalogReady
     if(seq!==request)return
     el('#record-count').textContent=String(total)
     el('#record-count').hidden=false
@@ -193,7 +193,7 @@ const tasks=reminders(openApplication,()=>button('reminders').click())
 const activity=timeline(events,openApplication)
 const comparison=offers(stages,openApplication)
 const directory=companies(events,openApplication)
-const kanban=board(stages,openApplication)
+const kanban=board(stages,openApplication,catalog.custom)
 const schedule=calendar(openApplication,tasks.open)
 const report=funnel(openApplication)
 function emptyState(symbol:string,title:string,description:string,action=''){
@@ -258,10 +258,11 @@ button('companies').onclick=()=>{
   el('section').replaceChildren(directory.root)
   void directory.refresh()
 }
-button('board').onclick=()=>{
-  showPage('board',t("Доска"))
+button('board').onclick=async()=>{
+  const seq=showPage('board',t("Доска"))
   el('section').replaceChildren(kanban.root)
-  void kanban.refresh()
+  await catalogReady
+  if(seq===request)void kanban.refresh()
 }
 button('calendar').onclick=()=>{
   showPage('calendar',t("Календарь"))

@@ -306,12 +306,18 @@ pub async fn remove(db: State<'_, Database>, id: i64) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn history(db: State<Database>, id: i64) -> Result<Vec<(i64, String)>, String> {
+pub async fn history(
+    db: State<'_, Database>,
+    id: i64,
+    offset: Option<u32>,
+) -> Result<Vec<(i64, String)>, String> {
     with_db(db, |conn| {
         let mut stmt = conn.prepare(
-            "SELECT created_at,status FROM events WHERE application_id=? ORDER BY id DESC",
+            "SELECT created_at,status FROM events WHERE application_id=? ORDER BY id DESC LIMIT 101 OFFSET ?",
         )?;
-        let rows = stmt.query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        let rows = stmt.query_map(params![id, offset.unwrap_or(0)], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })?;
         rows.collect()
     })
 }
@@ -785,9 +791,14 @@ fn summary_query(
 pub struct Lane {
     states: Vec<String>,
     limit: u32,
+    #[serde(default)]
+    offset: u32,
 }
 
 fn lane_page(conn: &Connection, lane: &Lane) -> rusqlite::Result<Page> {
+    if lane.states.is_empty() || lane.states.len() > 256 || !(1..=100).contains(&lane.limit) {
+        return Err(rusqlite::Error::InvalidQuery);
+    }
     let states = serde_json::to_string(&lane.states).map_err(|_| rusqlite::Error::InvalidQuery)?;
     let predicate = "archived=0 AND status IN (SELECT value FROM json_each(?1))";
     let total = conn.query_row(
@@ -795,9 +806,9 @@ fn lane_page(conn: &Connection, lane: &Lane) -> rusqlite::Result<Page> {
         [&states],
         |r| r.get(0),
     )?;
-    let sql = summary_query(predicate, "id DESC", "a.id DESC", "?2", "0");
+    let sql = summary_query(predicate, "id DESC", "a.id DESC", "?2", "?3");
     let mut stmt = conn.prepare_cached(&sql)?;
-    let rows = stmt.query_map(params![states, lane.limit], summary)?;
+    let rows = stmt.query_map(params![states, lane.limit, lane.offset], summary)?;
     Ok(Page {
         items: rows.collect::<rusqlite::Result<_>>()?,
         total,
@@ -810,6 +821,9 @@ pub async fn board(
     limits: Vec<Lane>,
 ) -> Result<std::collections::HashMap<String, Page>, String> {
     with_db(db, |conn| {
+        if limits.len() > 32 {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
         limits
             .iter()
             .map(|lane| {
@@ -832,7 +846,14 @@ fn board_counts_multiple_statuses_before_applying_lane_limit() {
     let lane = Lane {
         states: vec!["applied".into(), "review".into()],
         limit: 1,
+        offset: 0,
     };
+    let second = Lane {
+        states: lane.states.clone(),
+        limit: 1,
+        offset: 1,
+    };
+    assert_eq!(lane_page(&db, &second).unwrap().items[0].company, "A");
     let result = lane_page(&db, &lane).unwrap();
     assert_eq!(result.total, 2);
     assert_eq!(result.items.len(), 1);

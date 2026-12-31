@@ -1,10 +1,10 @@
-import { t } from './locale'
+import { t, language } from './locale'
 import { invoke } from '@tauri-apps/api/core'
 import type { Summary } from './table'
 
 type Page={items:Summary[],total:number}
 type Lane={name:string,states:string[]}
-const lanes:Lane[]=[
+const standardLanes:Lane[]=[
   {name:t("Сохранено"),states:['saved']},
   {name:t("Отклик"),states:['applied','review']},
   {name:t("Приглашение"),states:['invited','scheduled']},
@@ -14,12 +14,13 @@ const lanes:Lane[]=[
   {name:t("Завершено"),states:['closed','rejected','withdrawn','declined','silent']}
 ]
 
-export function board(statuses:Record<string,string>,open:(id:number)=>Promise<void>){
+export function board(statuses:Record<string,string>,open:(id:number)=>Promise<void>,custom:()=>string[]){
   const root=document.createElement('div')
   root.className='board'
   let generation=0
   let drag:Summary|null=null
-  const limits=new Map<string,number>()
+  const offsets=new Map<string,number>()
+  const pageSize=20
   const notice=document.createElement('div')
   notice.setAttribute('role','status')
   notice.textContent=t("Перетащите карточку в колонку или выберите статус в карточке.")
@@ -87,21 +88,23 @@ export function board(statuses:Record<string,string>,open:(id:number)=>Promise<v
     title.textContent=lane.name+' · '+total
     title.title=`${t("При переносе —")} `+statuses[lane.states[0]]
     col.append(title)
-    const limit=limits.get(lane.name)??20
-    for(const item of items.slice(0,limit))col.append(card(item))
+    const offset=offsets.get(lane.name)??0
+    for(const item of items.slice(0,pageSize))col.append(card(item))
     if(!items.length){
       const empty=document.createElement('small')
       empty.textContent=t("Нет вакансий")
       col.append(empty)
     }
-    if(total>limit){
-      const more=document.createElement('button')
-      more.textContent=`${t("Ещё ·")} `+(total-limit)
-      more.onclick=()=>{
-        limits.set(lane.name,limit+20)
-        void refresh()
+    if(total>pageSize){
+      const tools=document.createElement('div')
+      tools.className='lane-pages'
+      for(const [label,next,disabled] of [[t('Назад'),offset-pageSize,offset<=0],[t('Далее'),offset+pageSize,offset+pageSize>=total]] as const){
+        const step=document.createElement('button')
+        step.textContent=label;step.disabled=disabled;step.ariaLabel=lane.name+' · '+label
+        step.onclick=()=>{offsets.set(lane.name,next);void refresh()}
+        tools.append(step)
       }
-      col.append(more)
+      col.append(tools)
     }
     col.ondragover=e=>{
       if(!drag||lane.states.includes(drag.status))return
@@ -124,10 +127,18 @@ export function board(statuses:Record<string,string>,open:(id:number)=>Promise<v
   async function refresh(){
     const seq=++generation
     try{
+      const values=custom()
+      const lanes=values.length?[...standardLanes,{name:language==='en'?'Custom statuses':'Свои статусы',states:values}]:standardLanes
       const data=await invoke<Record<string,Page>>('board',{limits:lanes.map(lane=>({
-        states:lane.states,limit:limits.get(lane.name)??20
+        states:lane.states,limit:pageSize,offset:offsets.get(lane.name)??0
       }))})
       if(seq!==generation)return
+      let retry=false
+      for(const lane of lanes){
+        const total=data[lane.states[0]].total,offset=offsets.get(lane.name)??0
+        if(offset&&offset>=total){offsets.set(lane.name,Math.max(0,Math.floor((total-1)/pageSize)*pageSize));retry=true}
+      }
+      if(retry){void refresh();return}
       const left=grid.scrollLeft
       const positions=Array.from(grid.children,c=>c.scrollTop)
       grid.replaceChildren(...lanes.map(lane=>{

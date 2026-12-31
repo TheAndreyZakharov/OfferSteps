@@ -22,9 +22,11 @@ try {
       terms:{salary:i?130000:null,currency:'RUB',basis:'gross',deadline:'2027-01-01',conditions:'',responsibilities:'',prospects:'',rating:null}
     }))
     let company={notes:'',rating:null}
-    const reminders=[]
+    const reminders=[],labels=[]
     let saved
     window.__TAURI_INTERNALS__={invoke:async(command,args)=>{
+      if(command==='custom_statuses')return labels
+      if(command==='add_custom_status'){labels.push(args.name);return labels}
       if(command==='schedule_days')return [['2026-12-31',1]]
       if(command==='reminders')return reminders.filter(r=>r.done===args.done)
       if(command==='save_reminder'){reminders.push({...args.item,id:1,done:false});return}
@@ -80,6 +82,11 @@ try {
   assert.equal(await page.textContent('dialog h2'),'Новая вакансия')
   await page.fill('#company','Synthetic')
   await page.fill('#position','Engineer')
+  await page.click('#status-tools>button')
+  await page.locator('#status-tools input').fill('Portfolio review')
+  await page.locator('#status-tools').getByRole('button',{name:'Добавить',exact:true}).click()
+  assert.equal(await page.inputValue('#status'),'Portfolio review')
+  await page.locator('#status').selectOption('saved')
   await page.fill('#notes','# Preparation\n- **First point**\n- <img src=x> stays literal')
   await page.locator('#notes').locator('..').locator('+ details summary').click()
   assert.equal(await page.locator('.note-preview li strong').textContent(),'First point')
@@ -93,8 +100,11 @@ try {
   await page.fill('[name=salary_max]','150')
   await page.click('#steps>summary')
   await page.getByText('＋ HR-скрининг').click()
-  await page.locator('.stage-grid select').selectOption('passed')
-  await page.locator('#steps input[type=datetime-local]').fill('2026-12-31T14:30')
+  await page.locator('.stage-grid select[name=state]').selectOption('passed')
+  await page.locator('#steps [name=scheduled]').fill('2026-12-31T14:30')
+  assert.equal(await page.locator('#steps [name=kind]').inputValue(),'interview')
+  await page.locator('#steps [name=interview_rating]').fill('4')
+  await page.locator('#steps [name=feedback_at]').fill('2027-01-02T15:00')
   await page.getByLabel('Вопросы').fill('Sample question')
   await checkLayout('stages')
   await page.getByText('＋ Техинтервью').click()
@@ -105,6 +115,8 @@ try {
   await page.waitForSelector('#steps details')
   assert.match(await page.locator('#steps details summary').first().textContent(),/Техническое интервью/)
   assert.equal(await page.getByLabel('Вопросы').last().inputValue(),'Sample question')
+  assert.equal(await page.locator('#steps [name=interview_rating]').last().inputValue(),'4')
+  assert.equal(await page.locator('#steps [name=feedback_at]').last().inputValue(),'2027-01-02T15:00')
   assert.equal(await page.inputValue('[name=salary_max]'),'150')
   await page.click('#cancel')
   await page.click('#calendar')
@@ -130,7 +142,7 @@ try {
   await page.getByText('Создать копию').click()
   await page.getByText('Восстановить…').click()
   await checkLayout('restore')
-  await page.getByText('Отмена').click()
+  await page.locator('.backups dialog').getByRole('button',{name:'Отмена'}).click()
   assert.equal(await page.locator('dialog[open]').count(),0)
   await page.getByText('Восстановить…').click()
   await page.locator('.backups dialog .primary').click()
@@ -189,7 +201,7 @@ try {
   await page.click('#cancel')
   await page.getByText('Board',{exact:true}).click()
   await page.locator('.chips button').waitFor()
-  await page.getByText('Сбросить',{exact:true}).click()
+  await page.locator('.funnel').getByText('Сбросить',{exact:true}).click()
   assert.equal(await page.locator('.chips button').count(),0)
   await page.click('#dashboard')
   await page.waitForSelector('.activity button')
