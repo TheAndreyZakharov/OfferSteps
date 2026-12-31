@@ -45,7 +45,7 @@ pub(super) fn overview(db: &Connection, now: &str) -> rusqlite::Result<Dashboard
         .collect::<rusqlite::Result<_>>()?;
     let mut stmt = db.prepare(
         "SELECT a.id,a.company,a.position,e.status,e.created_at FROM events e
-       JOIN applications a ON a.id=e.application_id ORDER BY e.id DESC LIMIT 6",
+       JOIN applications a ON a.id=e.application_id ORDER BY e.created_at DESC,e.id DESC LIMIT 6",
     )?;
     let recent = stmt
         .query_map([], |r| {
@@ -75,6 +75,29 @@ pub async fn dashboard(db: State<'_, Database>) -> Result<Dashboard, String> {
         overview(db, &now)
     })
     .await
+}
+
+#[test]
+fn recent_changes_follow_recorded_times_with_stable_ties() {
+    let mut db = Connection::open_in_memory().unwrap();
+    crate::migrate(&mut db).unwrap();
+    db.execute_batch("INSERT INTO applications(company,position) VALUES('Synthetic A','Role'),('Synthetic B','Role');
+        INSERT INTO events(application_id,status,created_at) VALUES
+        (1,'applied',10),(1,'offer',30),(2,'invited',20),(2,'interviewed',30),(2,'saved',1);").unwrap();
+    let view = overview(&db, "2027-01-01T12:00").unwrap();
+    assert_eq!(
+        view.recent
+            .iter()
+            .map(|row| (row.3.as_str(), row.4))
+            .collect::<Vec<_>>(),
+        vec![
+            ("interviewed", 30),
+            ("offer", 30),
+            ("invited", 20),
+            ("applied", 10),
+            ("saved", 1)
+        ]
+    );
 }
 
 #[test]
