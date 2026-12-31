@@ -53,6 +53,7 @@ mod stages;
 mod statuses;
 mod storage;
 mod timeline;
+mod transfer;
 mod validation;
 
 fn main() {
@@ -63,6 +64,7 @@ fn main() {
             let mut db = storage::database(&dir)?;
             migrate(&mut db)?;
             app.manage(Mutex::new(db));
+            app.manage(transfer::ImportSlot::default());
             let state = app.state::<Database>();
             reminders::start(
                 app.handle().clone(),
@@ -88,6 +90,9 @@ fn main() {
             offers::save_offer,
             dashboard::dashboard,
             backups::backups,
+            transfer::export_data,
+            transfer::inspect_import,
+            transfer::apply_import,
             applications::application,
             calendar::schedule,
             applications::save,

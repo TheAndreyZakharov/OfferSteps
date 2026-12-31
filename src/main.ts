@@ -1,5 +1,6 @@
 import { t, language, setLanguage } from './locale'
 import {insights} from './insights'
+import {transfer} from './transfer'
 import {noteEditor} from './markdown'
 import { reminders } from './reminders'
 import { timeline } from './timeline'
@@ -235,7 +236,7 @@ button('dashboard').onclick=async()=>{
 }
 button('backups').onclick=()=>{
   showPage('backups',t("Данные"))
-  el('section').replaceChildren(backups())
+  el('section').replaceChildren(backups(),transfer())
 }
 button('reminders').onclick=()=>{
   showPage('reminders',t("Напоминания"))

@@ -1,0 +1,262 @@
+use super::*;
+fn db() -> Connection {
+    let mut db = Connection::open_in_memory().unwrap();
+    crate::migrate(&mut db).unwrap();
+    db
+}
+fn seed(db: &Connection) {
+    db.execute_batch(r#"
+ INSERT INTO applications(id,company,position,notes,status,applied_on,salary_min,salary_max,tags) VALUES(8,'Тест, S.A.','Engineer',' =addition','offer','2026-12-30',150,270,'Research, Local'),(12,'Archive','Other','''quoted','saved','',NULL,NULL,'');
+ UPDATE applications SET archived=1 WHERE id=12;
+ INSERT INTO events(application_id,status,created_at) VALUES(8,'applied',12345678),(8,'offer',12345679),(12,'saved',12345680);
+ INSERT INTO custom_statuses VALUES('Reference check');
+ INSERT INTO stage_versions(application_id,snapshot,created_at) VALUES(8,'[{"key":"s","name":"Interview","state":"scheduled","scheduled":"2099-06-12T15:00"}]',3456789),(8,'[{"key":"s","name":"Interview","state":"passed"}]',3456799);
+ INSERT INTO company_profiles VALUES('Тест, S.A.','{"example":true}',4);
+ UPDATE offers SET conditions='Synthetic agreement',rating=4,deadline='2099-05-01' WHERE application_id=8;
+ INSERT INTO reminders(title,due,repeat_days) VALUES('Reminder','2099-03-21T12:00',3);
+ UPDATE reminders SET notified=1,done=1 WHERE origin='offer';
+ "#).unwrap();
+}
+fn count(db: &Connection) -> usize {
+    db.query_row("SELECT count(*) FROM applications", [], |r| r.get(0))
+        .unwrap()
+}
+#[test]
+fn every_json_record_round_trips_and_refuses_nonempty_target() {
+    let source = db();
+    seed(&source);
+    let (bytes, c) = encode(&source, Format::Json, Scope::All).unwrap();
+    assert_eq!(c.applications, 2);
+    assert!(c.related >= 8);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("portable.json");
+    save_file(&path, Format::Json, &bytes).unwrap();
+    let (fmt, data) = read_file(&path).unwrap();
+    assert_eq!(fmt, Format::Json);
+    let mut target = db();
+    assert_eq!(data.perform(&mut target, false).unwrap(), c);
+    assert_eq!(count(&target), 0);
+    assert_eq!(data.perform(&mut target, true).unwrap(), c);
+    assert_eq!(encode(&target, fmt, Scope::All).unwrap().0, bytes);
+    assert_eq!(data.perform(&mut target, true), Err("occupied"));
+    assert!(target
+        .db_config(rusqlite::config::DbConfig::SQLITE_DBCONFIG_ENABLE_TRIGGER)
+        .unwrap());
+}
+#[test]
+fn invalid_json_links_rollback_all_tables_and_restore_triggers() {
+    let source = db();
+    seed(&source);
+    let (bytes, _) = encode(&source, Format::Json, Scope::All).unwrap();
+    let mut json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    json["tables"]["events"]["rows"][0][1] = 77777.into();
+    let bad = Import::Full(serde_json::from_value(json).unwrap());
+    let mut target = db();
+    assert_eq!(bad.perform(&mut target, true), Err(INVALID));
+    assert_eq!(count(&target), 0);
+    assert!(target
+        .db_config(rusqlite::config::DbConfig::SQLITE_DBCONFIG_ENABLE_TRIGGER)
+        .unwrap());
+}
+#[test]
+fn each_tabular_format_exports_literal_text_and_skips_duplicates() {
+    for fmt in [Format::Csv, Format::Xlsx] {
+        let source = db();
+        seed(&source);
+        let (bytes, c) = encode(&source, fmt, Scope::Active).unwrap();
+        assert_eq!(c.applications, 1);
+        if fmt == Format::Csv {
+            assert!(String::from_utf8_lossy(&bytes).contains("' =addition"))
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(format!("file.{}", fmt.ext()));
+        save_file(&path, fmt, &bytes).unwrap();
+        let (_, import) = read_file(&path).unwrap();
+        let mut target = db();
+        assert_eq!(import.perform(&mut target, false).unwrap(), c);
+        assert_eq!(count(&target), 0);
+        assert_eq!(import.perform(&mut target, true).unwrap(), c);
+        assert_eq!(import.perform(&mut target, true).unwrap().skipped, 1);
+        let terms = target
+            .query_row("SELECT notes,tags,salary_max FROM applications", [], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, i64>(2)?,
+                ))
+            })
+            .unwrap();
+        assert_eq!(terms, (" =addition".into(), "Research, Local".into(), 270));
+        assert_eq!(
+            target
+                .query_row("SELECT count(*) FROM offers", [], |r| r.get::<_, usize>(0))
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            encode(&source, fmt, Scope::Archived)
+                .unwrap()
+                .1
+                .applications,
+            1
+        );
+    }
+}
+#[test]
+fn tabular_validation_is_atomic_and_does_not_treat_status_labels_as_sql() {
+    let mut target = db();
+    let text = b"company,position,status,salary_min\nA,B,Next step,200\nC,D,applied,-1\n";
+    let data = Import::Cards(sheets::read(text, Format::Csv).unwrap());
+    assert_eq!(data.perform(&mut target, true), Err(INVALID));
+    assert_eq!(count(&target), 0);
+    let count: usize = target
+        .query_row("SELECT count(*) FROM custom_statuses", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(count, 0);
+    assert!(sheets::read(b"company,position,stage\nA,B,C", Format::Csv).is_err());
+    assert!(sheets::read(b"company,company,position\nA,B,C", Format::Csv).is_err());
+}
+#[test]
+fn excel_rejects_formulas_extra_sheets_and_oversized_positions() {
+    use rust_xlsxwriter::Workbook;
+    for mode in [0, 1, 2] {
+        let mut b = Workbook::new();
+        let s = b.add_worksheet();
+        s.write_string(0, 0, "company").unwrap();
+        s.write_string(0, 1, "position").unwrap();
+        s.write_string(1, 0, "Sample").unwrap();
+        match mode {
+            0 => {
+                s.write_formula(1, 1, "=1+2").unwrap();
+            }
+            1 => {
+                b.add_worksheet();
+            }
+            _ => {
+                s.write_string(1, 500, "unexpected").unwrap();
+            }
+        }
+        let bytes = b.save_to_buffer().unwrap();
+        let err = sheets::read(&bytes, Format::Xlsx).err().unwrap();
+        assert_eq!(err, ["formula", "sheets", LIMIT][mode]);
+    }
+}
+#[test]
+fn preview_tokens_are_one_shot_and_failed_exports_keep_existing_files() {
+    let s = ImportSlot::default();
+    let p = s
+        .store(Import::Cards(vec![]), Format::Csv, Counts::default())
+        .unwrap();
+    assert!(s.take(p.token + 1).is_err());
+    assert!(s.take(p.token).is_ok());
+    assert!(s.take(p.token).is_err());
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("keep.json");
+    fs::write(&path, b"already here").unwrap();
+    assert_eq!(save_file(&path, Format::Csv, b"not csv"), Err("extension"));
+    assert_eq!(fs::read(&path).unwrap(), b"already here");
+    let path = dir.path().join("large.csv");
+    fs::File::create(&path)
+        .unwrap()
+        .set_len(BYTES as u64 + 1)
+        .unwrap();
+    assert_eq!(read_file(&path).err(), Some(LIMIT));
+}
+
+#[test]
+fn preview_keeps_the_selected_bytes_and_rechecks_new_matches() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("records.csv");
+    fs::write(&path, b"company,position\nA,Designer\nB,Lead\n").unwrap();
+    let (_, data) = read_file(&path).unwrap();
+    let mut target = db();
+    assert_eq!(data.perform(&mut target, false).unwrap().applications, 2);
+    fs::write(&path, b"company,position\nC,Unreviewed\n").unwrap();
+    target.execute("INSERT INTO applications(company,position,notes) VALUES('A','Designer','Existing note')",[]).unwrap();
+    let counts = data.perform(&mut target, true).unwrap();
+    assert_eq!((counts.applications, counts.skipped), (1, 1));
+    let names: String = target
+        .query_row(
+            "SELECT group_concat(company,',') FROM (SELECT company FROM applications ORDER BY id)",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(names, "A,B");
+    assert_eq!(
+        target
+            .query_row(
+                "SELECT notes FROM applications WHERE company='A'",
+                [],
+                |r| r.get::<_, String>(0)
+            )
+            .unwrap(),
+        "Existing note"
+    );
+}
+#[test]
+fn json_refuses_unknown_tables_duplicate_keys_and_nested_cells() {
+    let (bytes, _) = encode(&db(), Format::Json, Scope::All).unwrap();
+    let text = String::from_utf8(bytes).unwrap();
+    let twice = text.replacen(
+        "\"tables\":{",
+        "\"tables\":{\"events\":{\"columns\":[],\"rows\":[]},",
+        1,
+    );
+    assert!(serde_json::from_str::<archive::Archive>(&twice).is_err());
+    let mut j: serde_json::Value = serde_json::from_str(&text).unwrap();
+    j["tables"]["applications"]["rows"] = serde_json::json!([[{"unexpected":[1,2]}]]);
+    assert!(serde_json::from_value::<archive::Archive>(j).is_err());
+    let target = db();
+    target
+        .execute("CREATE TABLE later_version_data(value TEXT)", [])
+        .unwrap();
+    assert_eq!(
+        encode(&target, Format::Json, Scope::All).err(),
+        Some("version")
+    );
+}
+#[test]
+fn csv_quotes_remain_reversible_for_apostrophes_formulas_and_multiline_notes() {
+    let source = db();
+    let notes = [
+        "'ordinary",
+        "'=literal",
+        "  =formula",
+        "\t+value",
+        "＠named",
+        "line one,\"quoted\"\nline two",
+    ];
+    for (i, note) in notes.iter().enumerate() {
+        source
+            .execute(
+                "INSERT INTO applications(company,position,notes) VALUES(?,'Role',?)",
+                rusqlite::params![format!("Sample {i}"), note],
+            )
+            .unwrap();
+    }
+    let (bytes, _) = encode(&source, Format::Csv, Scope::All).unwrap();
+    let text = std::str::from_utf8(&bytes).unwrap();
+    for pattern in [
+        "''ordinary",
+        "''=literal",
+        "'  =formula",
+        "'\t+value",
+        "'＠named",
+    ] {
+        assert!(text.contains(pattern));
+    }
+    let mut target = db();
+    Import::Cards(sheets::read(&bytes, Format::Csv).unwrap())
+        .perform(&mut target, true)
+        .unwrap();
+    let mut stmt = target
+        .prepare("SELECT notes FROM applications ORDER BY id")
+        .unwrap();
+    let saved = stmt
+        .query_map([], |r| r.get::<_, String>(0))
+        .unwrap()
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .unwrap();
+    assert_eq!(saved, notes);
+}
