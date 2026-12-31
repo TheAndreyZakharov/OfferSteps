@@ -1,0 +1,43 @@
+# Working with applications
+
+## Table
+
+Use **Вакансии** for current records and **Архив** for archived records.
+Click a company to open the complete card. The pencil edits the company name.
+Click a position to edit it. Enter commits the value, Escape cancels and
+leaving the field saves a valid value. Use the status badge to change a
+status immediately. Press Command-N on macOS or Ctrl-N elsewhere to create
+a record while no dialog is open.
+
+Choose **Столбцы** to toggle optional fields, change relative widths and move
+columns. The company column stays visible so every row has an editor link.
+The local WebView retains the layout and sorting mode for this device.
+SQLite snapshots contain business records, not these display preferences.
+
+Select a grouping mode at the end of the sorting menu to arrange rows by
+company, status or source. Large groups can span pages. The header checkbox
+selects only the current page of up to 100 rows. Choose a status and press
+**Применить** to update the selection. Archive and restore actions apply
+immediately. The database commits the entire selection together.
+
+## Board
+
+The **Доска** view groups non-archived applications by current status.
+Each column starts with the 20 most recently created matching applications.
+Use the button at its bottom to display more. Changing columns sets a
+default status. Use the dropdown on an individual card to select a more
+specific status or to move a card using the keyboard.
+
+| Column | Default on drop | Additional statuses |
+| --- | --- | --- |
+| Сохранено | Saved | |
+| Отклик | Applied | Under review |
+| Приглашение | Invited | Scheduled |
+| Интервью | Interviewed | Assignment, awaiting feedback |
+| Переговоры | Negotiation | |
+| Оффер | Offer received | Accepted |
+| Завершено | Closed | Rejected, withdrawn, declined, no response |
+
+Moving a card records a status event. Interview stages have an independent
+history. Edit a stage in the full card to mark it passed, failed or skipped.
+The progress indicator counts passed stages against the full sequence.

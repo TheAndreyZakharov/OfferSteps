@@ -14,3 +14,9 @@
 - Added local SQLite snapshots and recovery before database replacement.
 - Separated archive membership from application status. Existing archived
   records recover their last known status, defaulting to saved if absent.
+- Added an interactive recruitment funnel with date, source and resume filters.
+- Added a dashboard with two weeks of submissions, upcoming interviews and
+  recent status events.
+- Added inline table editing, bulk changes, grouping, stage progress and
+  configurable column order, visibility and widths.
+- Added a Kanban board with draggable cards and keyboard-accessible statuses.
