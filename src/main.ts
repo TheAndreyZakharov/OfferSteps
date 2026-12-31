@@ -1,3 +1,4 @@
+import { reminders } from './reminders'
 import { timeline } from './timeline'
 import { offers } from './offers'
 import { companies } from './companies'
@@ -25,7 +26,7 @@ const stages:Record<string,string> = {
 }
 document.body.innerHTML = `
 <aside><strong><img src="${logo}" width="32" alt="">OfferSteps</strong>
-<nav><button id="dashboard">Обзор</button><button id="active">Вакансии</button><button id="board">Доска</button><button id="calendar">Календарь</button><button id="companies">Компании</button><button id="offers">Офферы</button><button id="timeline">История</button><button id="archive">Архив</button><button id="analytics">Аналитика</button><button id="backups">Данные</button></nav>
+<nav><button id="dashboard">Обзор</button><button id="active">Вакансии</button><button id="board">Доска</button><button id="calendar">Календарь</button><button id="reminders">Напоминания</button><button id="companies">Компании</button><button id="offers">Офферы</button><button id="timeline">История</button><button id="archive">Архив</button><button id="analytics">Аналитика</button><button id="backups">Данные</button></nav>
 <small>● &nbsp; Данные на устройстве</small></aside>
 <main>
 <header><h1></h1><button class="primary" id="add">＋ Вакансия</button></header>
@@ -42,6 +43,8 @@ document.body.innerHTML = `
 <label>Компания<input id="company" required autofocus pattern=".*\\S.*"></label>
 <label>Должность<input id="position" required pattern=".*\\S.*"></label>
 <label>Статус<select id="status"></select></label>
+<label class="archive-option" id="follow-up" hidden><input type="checkbox"> Предложить письмо через 24 часа после сохранения</label>
+<button type="button" id="remind">＋ Напоминание по вакансии</button>
 <label class="archive-option"><input type="checkbox" id="archived"> В архиве</label>
 <label>Заметки<textarea id="notes" rows="4"></textarea></label>
 <details id="steps"><summary>Этапы отбора</summary></details>
@@ -92,6 +95,11 @@ function edit(item:Item={id:null,archived:false,company:'',position:'',status:'s
   notes.value=item.notes
   archiveOption.checked=item.archived
   status.value=item.status
+  el('#follow-up').hidden=true
+  el<HTMLInputElement>('#follow-up input').checked=false
+  status.onchange=()=>el('#follow-up').hidden=status.value!=='interviewed'||item.status==='interviewed'
+  button('remind').hidden=!current||item.archived
+  button('remind').onclick=()=>tasks.edit(undefined,item.id,item.company)
   button('delete').hidden=!current
   el('#history').hidden=!current
   el<HTMLDetailsElement>('#history').open=false
@@ -157,6 +165,7 @@ async function openApplication(id:number,showSteps=false){
     }
   }catch{if(seq===request)alert('Вакансия недоступна')}
 }
+const tasks=reminders(openApplication,()=>button('reminders').click())
 const activity=timeline(events,openApplication)
 const comparison=offers(stages,openApplication)
 const directory=companies(events,openApplication)
@@ -186,6 +195,11 @@ button('dashboard').onclick=async()=>{
 button('backups').onclick=()=>{
   showPage('backups','Данные')
   el('section').replaceChildren(backups())
+}
+button('reminders').onclick=()=>{
+  showPage('reminders','Напоминания')
+  el('section').replaceChildren(tasks.root)
+  void tasks.refresh()
 }
 button('timeline').onclick=()=>{
   showPage('timeline','История')
@@ -246,13 +260,18 @@ async function update(deleting:boolean){
   try{
     if(deleting)await invoke('remove',{id:current})
     else{
-      await invoke('save',{stages:steps.read(),item:{id:current,archived:archiveOption.checked,company:company.value,position:position.value,status:status.value,notes:notes.value,details:editor.read()}})
+      const id=await invoke<number>('save',{stages:steps.read(),item:{id:current,archived:archiveOption.checked,company:company.value,position:position.value,status:status.value,notes:notes.value,details:editor.read()}})
       if(!current || archived!==archiveOption.checked){offset=0;search.value=filter.value=''}
       archived=archiveOption.checked
+      if(!archived&&!el('#follow-up').hidden&&el<HTMLInputElement>('#follow-up input').checked){
+        modal.close()
+        tasks.edit(undefined,id,company.value,true)
+      }
     }
     modal.close()
     if(button('dashboard').ariaPressed==='true')button('dashboard').click()
     else if(report.root.isConnected)button('analytics').click()
+    else if(tasks.root.isConnected)await tasks.refresh()
     else if(activity.root.isConnected)await activity.refresh()
     else if(comparison.root.isConnected)await comparison.refresh(true)
     else if(directory.root.isConnected)await directory.refresh()
@@ -263,7 +282,7 @@ async function update(deleting:boolean){
   finally{pending=false}
 }
 button('delete').onclick=()=>{if(confirm('Удалить вакансию вместе с историей?')) void update(true)}
-el('form').onsubmit=e=>{e.preventDefault();void update(false)}
+el('#editor form').onsubmit=e=>{e.preventDefault();void update(false)}
 window.onkeydown=e=>{
   if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='n'&&!document.querySelector('dialog[open]')&&!button('add').disabled){e.preventDefault();edit()}
 }

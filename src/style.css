@@ -213,3 +213,15 @@ aside {overflow-y:auto}
 .timeline button div::before {content:"";position:absolute;left:-5px;top:calc(50% - 4px);background:var(--accent);width:9px;height:9px;border-radius:50%}
 .timeline button small {display:block;margin:3px 0 0;font-weight:400}
 @media(max-height:620px){aside {padding:14px 12px}strong {margin-bottom:12px}nav button {padding-block:7px;margin-bottom:2px}}
+.tasks {padding:18px}
+.tasks select {margin:0;width:auto}
+.tasks>div>div {display:flex;align-items:center;gap:8px;border-top:1px solid var(--line);padding:14px 0;flex-wrap:wrap}
+.tasks>div>div>div {flex:1 1 180px;overflow-wrap:anywhere}
+.tasks time,.tasks small,.tasks b {display:block;margin:0 0 4px}
+.tasks time {color:var(--muted);font-size:12px}
+.tasks time.overdue {color:light-dark(#b33223,#ff9988)}
+.tasks>div button {font-size:12px}
+.tasks>div>div>div button {padding:0;color:var(--accent);background:none}
+.task-toast {position:fixed;bottom:18px;right:18px;background:var(--accent);color:var(--bg);z-index:4}
+.task-toast:hover {background:#3157dc;color:white}
+#remind {font-size:12px;color:var(--accent);margin-top:12px}

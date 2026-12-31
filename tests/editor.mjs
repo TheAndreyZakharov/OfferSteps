@@ -22,8 +22,12 @@ try {
       terms:{salary:i?130000:null,currency:'RUB',basis:'gross',deadline:'2027-01-01',conditions:'',responsibilities:'',prospects:'',rating:null}
     }))
     let company={notes:'',rating:null}
+    const reminders=[]
     let saved
     window.__TAURI_INTERNALS__={invoke:async(command,args)=>{
+      if(command==='reminders')return reminders.filter(r=>r.done===args.done)
+      if(command==='save_reminder'){reminders.push({...args.item,id:1,done:false});return}
+      if(command==='update_reminder'){reminders[0].done=args.action==='complete';return}
       if(command==='timeline')return [{application:1,company:'Synthetic',position:'Lead',stages:['HR'],time:1798701000,status:null}]
       if(command==='offers')return offers
       if(command==='save_offer'){offers.find(o=>o.id===args.id).terms=args.terms;return}
@@ -82,7 +86,7 @@ try {
   await page.click('#steps>summary')
   await page.getByText('＋ HR-скрининг').click()
   await page.locator('.stage-grid select').selectOption('passed')
-  await page.locator('input[type=datetime-local]').fill('2026-12-31T14:30')
+  await page.locator('#steps input[type=datetime-local]').fill('2026-12-31T14:30')
   await page.getByLabel('Вопросы').fill('Sample question')
   await checkLayout('stages')
   await page.getByText('＋ Техинтервью').click()
@@ -233,6 +237,24 @@ try {
   await page.getByText('Изменения этапов · HR').click()
   assert(await page.isVisible('#steps[open]'))
   await page.click('#cancel')
+  await page.click('#reminders')
+  await page.click('.tasks header button')
+  await page.fill('.task-editor [name=title]','Prepare interview')
+  await page.fill('.task-editor [name=repeat]','7')
+  await page.click('.task-editor .primary')
+  await page.getByText('Повтор · 7 дн.').waitFor()
+  await page.locator('.tasks').getByText('Готово').click()
+  await page.getByText('Нет напоминаний').waitFor()
+  await page.selectOption('.tasks select','done')
+  await page.getByText('Prepare interview').waitFor()
+  await page.click('#active')
+  await page.getByText('Synthetic').click()
+  await page.selectOption('#status','interviewed')
+  await page.check('#follow-up input')
+  await page.click('#editor .primary')
+  await page.waitForSelector('.task-editor[open]')
+  assert.equal(await page.inputValue('.task-editor [name=due]'),'2027-01-01T12:00')
+  await page.click('.task-editor header button')
   assert.deepEqual(errors,[])
   console.log('Editor checks passed')
 } finally {

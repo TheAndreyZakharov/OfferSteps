@@ -15,6 +15,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("006_companies.sql"),
     include_str!("007_offers.sql"),
     include_str!("008_timeline.sql"),
+    include_str!("009_reminders.sql"),
 ];
 
 fn migrate(db: &mut Connection) -> rusqlite::Result<()> {
@@ -45,20 +46,30 @@ mod companies;
 mod dashboard;
 mod funnel;
 mod offers;
+mod reminders;
 mod stages;
 mod timeline;
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let dir = app.path().app_local_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             let mut db = Connection::open(dir.join("offersteps.sqlite3"))?;
             migrate(&mut db)?;
             app.manage(Mutex::new(db));
+            let state = app.state::<Database>();
+            reminders::start(
+                app.handle().clone(),
+                &state.lock().expect("Cannot start reminder scheduler"),
+            );
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            reminders::reminders,
+            reminders::save_reminder,
+            reminders::update_reminder,
             applications::list,
             timeline::timeline,
             applications::board,
@@ -80,8 +91,32 @@ fn main() {
             funnel::funnel_members,
             analytics::metrics
         ])
-        .run(tauri::generate_context!())
-        .expect("Cannot start OfferSteps");
+        .on_window_event(|window,event|{
+            #[cfg(target_os="macos")]
+            if let tauri::WindowEvent::CloseRequested{api,..}=event{
+                let state=window.state::<Database>();
+                let pending=state.lock().ok().and_then(|db|db.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM visible_reminders WHERE notified=0 AND done=0)",[],|r|r.get::<_,bool>(0)).ok()).unwrap_or(false);
+                if pending&&window.hide().is_ok(){api.prevent_close();}
+            }
+            if matches!(event,tauri::WindowEvent::Focused(true)){
+                if let Some(wake)=window.try_state::<reminders::Wake>(){wake.notify();}
+            }
+        })
+        .build(tauri::generate_context!())
+        .expect("Cannot start OfferSteps")
+        .run(|app,event|{
+            #[cfg(target_os="macos")]
+            if let tauri::RunEvent::Reopen{..}=event{
+                if let Some(window)=app.get_webview_window("main"){
+                    let _=window.show();
+                    let _=window.set_focus();
+                }
+            }
+            if matches!(event,tauri::RunEvent::Resumed){
+                if let Some(wake)=app.try_state::<reminders::Wake>(){wake.notify();}
+            }
+        });
 }
 
 #[test]

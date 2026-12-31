@@ -140,7 +140,10 @@ pub async fn backups(
             match action {
                 Action::List => (),
                 Action::Create => create(&db, &dir)?,
-                Action::Restore => restore(&mut db, &dir, timestamp.ok_or("Missing timestamp")?)?,
+                Action::Restore => {
+                    restore(&mut db, &dir, timestamp.ok_or("Missing timestamp")?)?;
+                    app.state::<crate::reminders::Wake>().notify()
+                }
             }
             list(&dir)
         };
