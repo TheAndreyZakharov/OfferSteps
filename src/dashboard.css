@@ -1,0 +1,14 @@
+.dashboard .outcomes>button{flex:1 1 95px;background:var(--soft);text-align:left;border:1px solid transparent;border-radius:10px;padding:12px 14px;font-size:12px;font-weight:470;color:var(--muted)}
+.dashboard .outcomes>button b{display:block}.dashboard .outcomes>button:hover:not(:disabled){border-color:var(--line);background:var(--canvas)}
+.dashboard .outcomes>button:disabled{opacity:1}
+.dashboard-bottom{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:20px;border-top:1px solid var(--line);margin-top:18px}
+.dashboard-funnel button{display:grid;align-items:center;width:100%;grid-template-columns:minmax(70px,1.4fr) 1fr 30px;gap:8px;text-align:left;background:none;padding:6px 3px;font-size:12px}
+.dashboard-funnel button:hover:not(:disabled),.active-shortlist button:hover{background:var(--soft)}
+.dashboard-funnel i{height:5px;border-radius:4px;background:linear-gradient(to right,var(--accent) var(--fill),var(--soft) var(--fill))}
+.dashboard-funnel b{text-align:right;font-variant-numeric:tabular-nums}
+.active-shortlist button{display:block;width:100%;text-align:left;background:none;padding:6px 3px;border-bottom:1px solid var(--line);border-radius:0;overflow-wrap:anywhere}
+.active-shortlist small{display:block;margin:1px 0;font-weight:400}
+@media(max-height:650px) and (max-width:980px){
+  body aside nav button{padding-block:4px}
+  aside .nav-group+.nav-group{margin-top:4px;padding-top:4px}
+}

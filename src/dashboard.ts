@@ -1,14 +1,16 @@
+import "./dashboard.css"
 import { t, language } from './locale'
 import { invoke } from '@tauri-apps/api/core'
 
 type Dashboard={
   active:number, offers:number, awaiting:number,
+  active_jobs?:[number,string,string,string][],funnel_counts?:number[],
   activity:[string,number][],
   upcoming:{id:number,scheduled:string,state:string,name:string,company:string,position:string}[],
   recent:[number,string,string,string,number][]
 }
 
-export async function dashboard(events:Record<string,string>,open:(id:number,steps?:boolean)=>Promise<void>,day:(date:string)=>void,reminder:(id:number)=>void){
+export async function dashboard(events:Record<string,string>,open:(id:number,steps?:boolean)=>Promise<void>,day:(date:string,step?:number)=>void,reminder:(id:number)=>void,filterStatus?:(key:string)=>void){
   const data=await invoke<Dashboard>('dashboard')
   const root=document.createElement('div')
   root.className='dashboard'
@@ -20,8 +22,14 @@ export async function dashboard(events:Record<string,string>,open:(id:number,ste
       <div><h3>${t("Ближайшие события")}</h3></div>
       <div><h3>${t("Последние статусы")}</h3></div>
     </div>`
-  for(const [label,value] of Object.entries({[t("Активные процессы")]:data.active,[t("Ожидание ответа")]:data.awaiting,[t("Офферы на рассмотрении")]:data.offers})){
-    const tile=document.createElement('span')
+  const activeList=document.createElement('div')
+  activeList.className='active-shortlist'
+  const heading=document.createElement('h3')
+  heading.textContent=t("Активные процессы");heading.tabIndex=-1;activeList.append(heading)
+  for(const [label,value,key] of [[t("Активные процессы"),data.active,'active'],[t("Ожидание ответа"),data.awaiting,'waiting'],[t("Офферы на рассмотрении"),data.offers,'offer']] as const){
+    const tile=document.createElement('button')
+    tile.onclick=()=>key==='active'?heading.focus():filterStatus?.(key)
+    tile.disabled=key==='active'?!data.active_jobs?.length:!filterStatus
     const num=document.createElement('b')
     num.textContent=String(value)
     tile.append(num,label)
@@ -54,7 +62,7 @@ export async function dashboard(events:Record<string,string>,open:(id:number,ste
   }
   for(const event of data.upcoming){
     const deadline=event.state==='deadline'
-    const btn=link(event.id,[event.company,event.name].filter(Boolean).join(' · '),event.position||t("Напоминание"),
+    const btn=link(event.id,[event.company,deadline?t('Ответить на оффер'):event.name].filter(Boolean).join(' · '),event.position||t("Напоминание"),
       new Date(event.scheduled+(deadline?'T12:00':'')),!deadline,deadline)
     if(event.state==='reminder')btn.onclick=()=>reminder(event.id)
     upcoming.append(btn)
@@ -64,5 +72,34 @@ export async function dashboard(events:Record<string,string>,open:(id:number,ste
   }
   if(!data.upcoming.length)upcoming.append(t("Нет ближайших событий"))
   if(!data.recent.length)recent.append(t("Пока нет изменений"))
+  if(data.active_jobs?.length){
+    const group=document.createElement('div')
+    group.className='dashboard-bottom'
+    for(const [id,company,position,status] of data.active_jobs){
+      const job=document.createElement('button')
+      const name=document.createElement('b'),info=document.createElement('small')
+      name.textContent=company;info.textContent=position+' · '+(events[status]??status)
+      job.append(name,info);job.onclick=()=>void open(id);activeList.append(job)
+    }
+    group.append(activeList);root.append(group)
+  }
+  if(data.funnel_counts){
+    const funnel=document.createElement('div')
+    funnel.className='dashboard-funnel'
+    const h=document.createElement('h3');h.textContent=t('Воронка откликов')
+    funnel.append(h)
+    const names=[t('Отклики'),t('Приглашения'),t('Интервью пройдены'),t('Офферы'),t('Офферы приняты')]
+    const max=Math.max(...data.funnel_counts,1)
+    for(const [i,count] of data.funnel_counts.entries()){
+      const row=document.createElement('button'),label=document.createElement('span'),meter=document.createElement('i'),b=document.createElement('b')
+      label.textContent=names[i];b.textContent=String(count)
+      meter.setAttribute('aria-hidden','true');meter.style.setProperty('--fill',100*count/max+'%')
+      row.disabled=!count;row.onclick=()=>day('',i)
+      row.append(label,meter,b);funnel.append(row)
+    }
+    let group=root.querySelector('.dashboard-bottom')
+    if(!group){group=document.createElement('div');group.className='dashboard-bottom';root.append(group)}
+    group.prepend(funnel)
+  }
   return root
 }

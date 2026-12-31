@@ -9,15 +9,28 @@ pub struct Dashboard {
     upcoming: Vec<calendar::Entry>,
     recent: Vec<(i64, String, String, String, i64)>,
     active: u32,
+    active_jobs: Vec<(i64, String, String, String)>,
+    funnel_counts: [u32; 5],
     offers: u32,
     awaiting: u32,
 }
 
 pub(super) fn overview(db: &Connection, now: &str) -> rusqlite::Result<Dashboard> {
-    let (active,offers,awaiting)=db.query_row(
-      "SELECT count(*) FILTER(WHERE status NOT IN ('saved','closed','rejected','withdrawn','declined','accepted','silent')),
+    const ACTIVE: &str =
+        "status NOT IN ('saved','closed','rejected','withdrawn','declined','accepted','silent')";
+    let mut jobs=db.prepare(&format!("SELECT id,company,position,status FROM applications WHERE archived=0 AND {ACTIVE} ORDER BY id DESC LIMIT 5"))?;
+    let active_jobs = jobs
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let (active, offers, awaiting) = db.query_row(
+        &format!(
+            "SELECT count(*) FILTER(WHERE {ACTIVE}),
               count(*) FILTER(WHERE status='offer'),count(*) FILTER(WHERE status='waiting')
-       FROM applications WHERE archived=0",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?;
+       FROM applications WHERE archived=0"
+        ),
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?;
     let mut stmt=db.prepare(
       "WITH RECURSIVE days(day) AS (
           SELECT date(?1,'-13 days') UNION ALL SELECT date(day,'+1 day') FROM days WHERE day<date(?1)
@@ -42,6 +55,8 @@ pub(super) fn overview(db: &Connection, now: &str) -> rusqlite::Result<Dashboard
     Ok(Dashboard {
         activity,
         active,
+        active_jobs,
+        funnel_counts: crate::funnel::milestone_counts(db)?,
         offers,
         awaiting,
         recent,
@@ -79,6 +94,11 @@ fn activity_crosses_year_boundary_and_excludes_finished_meetings() {
     .unwrap();
     let data = overview(&db, "2027-01-01T12:00").unwrap();
     assert_eq!((data.active, data.offers, data.awaiting), (2, 1, 1));
+    assert_eq!(
+        data.active_jobs.iter().map(|a| a.0).collect::<Vec<_>>(),
+        [2, 1]
+    );
+    assert_eq!(data.funnel_counts, [3, 0, 0, 1, 0]);
     assert_eq!(data.activity.len(), 14);
     assert_eq!(data.activity[12].1, 1);
     assert_eq!(data.activity[13].1, 2);

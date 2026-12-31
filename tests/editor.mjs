@@ -43,7 +43,7 @@ try {
       }))
       if(command==='dashboard')return {
         activity:Array.from({length:14},(_,i)=>['2026-12-'+(18+i),i%5]),
-        active:8,awaiting:2,offers:1,
+        active:8,awaiting:2,offers:1,active_jobs:[[1,'Synthetic','Lead','offer']],funnel_counts:[10,4,2,3,1],
         upcoming:[{id:1,scheduled:'2027-01-02T11:00',company:'Synthetic',position:'Engineer',name:'Screen'}],
         recent:[[1,'Synthetic','Engineer','offer',1798710000]]
       }
@@ -209,6 +209,16 @@ try {
   assert.equal(await page.locator('.activity button').count(),14)
   await page.locator('.columns button').first().click()
   assert(await page.isVisible('#steps[open]'))
+  await page.click('#cancel')
+  await page.locator('.dashboard-funnel button').nth(3).click()
+  await page.locator('button.step[aria-pressed=true]').waitFor()
+  assert.match(await page.locator('button.step[aria-pressed=true]').textContent(),/Офферы/)
+  await page.locator('.members button').first().click()
+  assert.equal(await page.inputValue('#company'),'Synthetic')
+  await page.click('#cancel')
+  await page.click('#dashboard')
+  await page.locator('.active-shortlist button').first().click()
+  assert.equal(await page.inputValue('#company'),'Synthetic')
   await page.click('#cancel')
   await page.locator('.activity button').last().click()
   await page.waitForSelector('button.step')

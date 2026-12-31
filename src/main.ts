@@ -253,10 +253,13 @@ button('dashboard').onclick=async()=>{
   const panel=el('section')
   panel.textContent=t("Загрузка…")
   try{
-    const view=await dashboard(events,openApplication,date=>{
-      report.selectDay(date)
+    const view=await dashboard(events,openApplication,(date,step)=>{
+      report.selectDay(date,step)
       button('analytics').click()
-    },tasks.open)
+    },tasks.open,key=>{
+      archived=false;offset=0;search.value='';filter.value=key
+      void load()
+    })
     if(seq===request)panel.replaceChildren(view)
   }catch{if(seq===request)panel.textContent=t("Не удалось загрузить обзор")}
 }
