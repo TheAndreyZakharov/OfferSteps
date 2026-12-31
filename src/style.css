@@ -178,3 +178,15 @@ button.step:hover {background:var(--soft)}
 .job small {display:block;margin:6px 0}
 .job select {font-size:12px;margin-top:10px;padding:6px}
 .job.moving {opacity:.55}
+aside {overflow-y:auto}
+.directory {padding:20px;overflow-wrap:anywhere}
+.directory input[type=search] {margin:0 0 14px}
+.company {width:100%;display:flex;align-items:center;gap:14px;text-align:left;margin-bottom:6px;padding:14px}
+.company small {margin:0;white-space:pre-wrap}
+.company span {margin-left:auto;color:var(--accent)}
+.directory header {margin-top:20px}
+.directory dialog {padding-top:22px}
+.directory>div>div button {display:block;width:100%;text-align:left;overflow-wrap:anywhere;margin-bottom:6px}
+.directory time,.directory small {display:block;margin:0;color:var(--muted);font-size:12px;font-weight:400}
+.directory small,.company-notes {white-space:pre-wrap}
+.directory header button {flex-shrink:0}

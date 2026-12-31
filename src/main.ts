@@ -1,3 +1,4 @@
+import { companies } from './companies'
 import { board } from './board'
 import { applicationTable,type Summary } from './table'
 import { dashboard } from './dashboard'
@@ -22,7 +23,7 @@ const stages:Record<string,string> = {
 }
 document.body.innerHTML = `
 <aside><strong><img src="${logo}" width="32" alt="">OfferSteps</strong>
-<nav><button id="dashboard">Обзор</button><button id="active">Вакансии</button><button id="board">Доска</button><button id="calendar">Календарь</button><button id="archive">Архив</button><button id="analytics">Аналитика</button><button id="backups">Данные</button></nav>
+<nav><button id="dashboard">Обзор</button><button id="active">Вакансии</button><button id="board">Доска</button><button id="calendar">Календарь</button><button id="companies">Компании</button><button id="archive">Архив</button><button id="analytics">Аналитика</button><button id="backups">Данные</button></nav>
 <small>● &nbsp; Данные на устройстве</small></aside>
 <main>
 <header><h1></h1><button class="primary" id="add">＋ Вакансия</button></header>
@@ -105,11 +106,7 @@ function edit(item:Item={id:null,archived:false,company:'',position:'',status:'s
 }
 async function load(){
   const seq=++request
-  button('board').ariaPressed='false'
-  button('dashboard').ariaPressed='false'
-  button('analytics').ariaPressed='false'
-  button('backups').ariaPressed='false'
-  button('calendar').ariaPressed='false'
+  for(const btn of document.querySelectorAll<HTMLButtonElement>('nav button'))btn.ariaPressed='false'
   el('.tools').hidden=false
   el('h1').textContent=archived?'Архив':'Вакансии'
   button('active').ariaPressed=String(!archived)
@@ -158,6 +155,7 @@ async function openApplication(id:number,showSteps=false){
     }
   }catch{if(seq===request)alert('Вакансия недоступна')}
 }
+const directory=companies(events,openApplication)
 const kanban=board(stages,openApplication)
 const schedule=calendar(id=>openApplication(id,true))
 const report=funnel(openApplication)
@@ -184,6 +182,11 @@ button('dashboard').onclick=async()=>{
 button('backups').onclick=()=>{
   showPage('backups','Данные')
   el('section').replaceChildren(backups())
+}
+button('companies').onclick=()=>{
+  showPage('companies','Компании')
+  el('section').replaceChildren(directory.root)
+  void directory.refresh()
 }
 button('board').onclick=()=>{
   showPage('board','Доска')
@@ -236,6 +239,7 @@ async function update(deleting:boolean){
     modal.close()
     if(button('dashboard').ariaPressed==='true')button('dashboard').click()
     else if(report.root.isConnected)button('analytics').click()
+    else if(directory.root.isConnected)await directory.refresh()
     else if(kanban.root.isConnected)await kanban.refresh()
     else if(schedule.root.isConnected)await schedule.refresh()
     else await load()

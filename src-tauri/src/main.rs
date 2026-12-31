@@ -7,6 +7,13 @@ use tauri::Manager;
 type Database = Mutex<Connection>;
 
 fn migrate(db: &mut Connection) -> rusqlite::Result<()> {
+    db.create_scalar_function(
+        "fold",
+        1,
+        rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC
+            | rusqlite::functions::FunctionFlags::SQLITE_UTF8,
+        |ctx| Ok(ctx.get::<String>(0)?.to_lowercase()),
+    )?;
     db.pragma_update(None, "foreign_keys", true)?;
     let tx = db.transaction()?;
     let version = tx.pragma_query_value(None, "user_version", |row| row.get::<_, i32>(0))?;
@@ -29,7 +36,7 @@ fn migrate(db: &mut Connection) -> rusqlite::Result<()> {
         CREATE INDEX events_application ON events(application_id, id);
         PRAGMA user_version = 1;",
         )?,
-        1..=5 => (),
+        1..=6 => (),
         _ => return Err(rusqlite::Error::InvalidQuery),
     }
     if version < 2 {
@@ -44,6 +51,9 @@ fn migrate(db: &mut Connection) -> rusqlite::Result<()> {
     if version < 5 {
         tx.execute_batch(include_str!("005_submission.sql"))?;
     }
+    if version < 6 {
+        tx.execute_batch(include_str!("006_companies.sql"))?;
+    }
     tx.commit()
 }
 
@@ -51,6 +61,7 @@ mod analytics;
 mod applications;
 mod backups;
 mod calendar;
+mod companies;
 mod dashboard;
 mod funnel;
 mod stages;
@@ -69,6 +80,9 @@ fn main() {
             applications::list,
             applications::board,
             applications::change_applications,
+            companies::companies,
+            companies::company_profile,
+            companies::save_company,
             dashboard::dashboard,
             backups::backups,
             applications::application,

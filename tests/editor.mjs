@@ -17,8 +17,12 @@ try {
     return route.fulfill({path:'dist'+(path==='/'?'/index.html':path)})
   })
   await page.addInitScript(()=>{
+    let company={notes:'',rating:null}
     let saved
     window.__TAURI_INTERNALS__={invoke:async(command,args)=>{
+      if(command==='companies')return [{name:'Synthetic',count:1,active:1,rating:company.rating}]
+      if(command==='company_profile')return {...company,jobs:[[1,'Lead',saved.item.status,'Recruiter',false]],history:[[1,1798710000,'Lead','applied']]}
+      if(command==='save_company'){company=args;return}
       if(command==='board')return Object.fromEntries(args.limits.map(lane=>{
         const items=lane.states.includes(saved.item.status)?[saved.item]:[]
         return [lane.states[0],{items,total:items.length}]
@@ -191,6 +195,19 @@ try {
   await page.locator('.job button').click()
   assert.equal(await page.inputValue('#status'),'applied')
   await page.click('#cancel')
+  await page.click('#companies')
+  await page.click('.company')
+  await page.getByText('Заметки и оценка').click()
+  await page.locator('.directory dialog select').selectOption('4')
+  await page.locator('.directory dialog textarea').fill('Team notes')
+  await page.click('.directory dialog .primary')
+  await page.getByText('Team notes').waitFor()
+  await checkLayout('company')
+  await page.getByText('Recruiter',{exact:true}).click()
+  assert.equal(await page.inputValue('#position'),'Lead')
+  await page.click('#cancel')
+  await page.getByText('← Все компании').click()
+  await page.locator('.company span').waitFor()
   assert.deepEqual(errors,[])
   console.log('Editor checks passed')
 } finally {

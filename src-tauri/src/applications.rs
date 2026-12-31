@@ -38,7 +38,7 @@ struct Details {
     outcome: String,
     reason: String,
 }
-fn with_db<T>(
+pub(super) fn with_db<T>(
     db: State<Database>,
     f: impl FnOnce(&mut Connection) -> rusqlite::Result<T>,
 ) -> Result<T, String> {
@@ -106,13 +106,6 @@ fn summary(r: &rusqlite::Row<'_>) -> rusqlite::Result<Summary> {
 }
 
 fn page(conn: &Connection, filter: Filter) -> rusqlite::Result<Page> {
-    conn.create_scalar_function(
-        "fold",
-        1,
-        rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC
-            | rusqlite::functions::FunctionFlags::SQLITE_UTF8,
-        |ctx| Ok(ctx.get::<String>(0)?.to_lowercase()),
-    )?;
     let order = match filter.sort.as_str() {
         "company" => "fold(company),id DESC",
         "position" => "fold(position),id DESC",
