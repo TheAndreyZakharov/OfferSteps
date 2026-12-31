@@ -62,13 +62,14 @@ def rename_atomic(source, destination, swap=False):
         raise OSError(error, os.strerror(error), str(destination))
 
 
-def install(candidate, destination, archive, scratch, expected):
+def install(candidate, destination, expected, prior):
     verify_dev(candidate, expected)
-    if destination.is_symlink() or destination.exists():
-        prior, _ = verify_dev(destination)  # Refuse any unmarked or user-modified app.
+    if prior is not None:
+        # Candidate already lives at its permanent archive location. The
+        # atomic exchange puts the previous verified app there directly:
+        # no post-swap move or temporary cleanup can destroy it.
+        release.require(verify_dev(destination) == prior, "Existing DEV app changed during build")
         rename_atomic(candidate, destination, swap=True)
-        archived = archive / f"OfferSteps-DEV-{prior['source'][:12]}-{scratch.name.split('-')[-1]}.app"
-        rename_atomic(candidate, archived)
     else:
         rename_atomic(candidate, destination)
     provenance, digest = verify_dev(destination, expected)
@@ -94,8 +95,7 @@ def build():
     # The common local lock prevents release:macos/release:all collisions.
     with release.release_lock():
         archive.mkdir(parents=True, exist_ok=True)
-        if destination.is_symlink() or destination.exists():
-            verify_dev(destination)
+        prior = verify_dev(destination) if destination.is_symlink() or destination.exists() else None
         production = ROOT / "src-tauri/target/release/bundle/macos/OfferSteps.app"
         prior_production_sha = None
         if production.exists():
@@ -118,13 +118,18 @@ def build():
             release.clean_source(version, source)
             built = ROOT / "src-tauri/target/release/bundle/macos" / NAME
             verify_dev(built, expected)
-            candidate = scratch / NAME
+            # Copy into a unique permanent archive location. When swapping,
+            # the existing app automatically takes this path and remains safe
+            # even if a subsequent verification or the process is interrupted.
+            retained = prior[0]["source"] if prior is not None else source
+            candidate = archive / f"OfferSteps-DEV-{retained[:12]}-{scratch.name.split('-')[-1]}.app"
+            release.require(not candidate.exists() and not candidate.is_symlink(), "DEV generation already exists")
             release.run("ditto", str(built), str(candidate))
             if prior_production_sha is not None:
                 release.verify_app(production, prior_version)
                 release.require(release.digest(production / "Contents/MacOS/offersteps") == prior_production_sha,
                                 "DEV build unexpectedly changed the existing production app")
-            install(candidate, destination, archive, scratch, expected)
+            install(candidate, destination, expected, prior)
             release.clean_source(version, source)
 
 
