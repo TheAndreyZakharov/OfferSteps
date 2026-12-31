@@ -20,11 +20,14 @@ try {
         saved.item.id=1
         return 1
       }
+      if(command==='application')return saved.item
+      if(command==='schedule')return saved.stages.items.filter(s=>s.scheduled>=args.start&&s.scheduled<args.end).map(s=>({...s,id:1,company:saved.item.company,position:saved.item.position}))
       if(command==='history')return [[1,'saved']]
       if(command==='stages')return saved.stages
       throw new Error(command)
     }}
   })
+  await page.clock.setFixedTime(new Date(2026,11,31,12))
   await page.goto('https://offersteps.test/')
   await page.click('#add')
   assert.equal(await page.textContent('dialog h2'),'Новая вакансия')
@@ -39,6 +42,7 @@ try {
   await page.click('#steps>summary')
   await page.getByText('＋ HR-скрининг').click()
   await page.locator('.stage-grid select').selectOption('passed')
+  await page.locator('input[type=datetime-local]').fill('2026-12-31T14:30')
   await page.getByLabel('Вопросы').fill('Sample question')
   await page.getByText('＋ Техинтервью').click()
   await page.getByText('↑ Выше').last().click()
@@ -49,6 +53,22 @@ try {
   assert.match(await page.locator('#steps details summary').first().textContent(),/Техническое интервью/)
   assert.equal(await page.getByLabel('Вопросы').last().inputValue(),'Sample question')
   assert.equal(await page.inputValue('[name=salary_max]'),'150')
+  await page.click('#cancel')
+  await page.click('#calendar')
+  await page.waitForSelector('.agenda button')
+  assert.equal(await page.locator('.dates button').count(),42)
+  assert.equal(await page.textContent('.agenda time'),'14:30')
+  await page.click('.agenda button')
+  assert.equal(await page.inputValue('#company'),'Synthetic')
+  await page.click('form .primary')
+  await page.locator('.calendar select').selectOption('week')
+  await page.waitForSelector('.agenda button')
+  assert.equal(await page.locator('.dates button').count(),7)
+  await page.locator('.calendar select').selectOption('day')
+  await page.getByLabel('Вперёд').click()
+  await page.getByText('Нет запланированных этапов').waitFor()
+  await page.getByLabel('Назад',{exact:true}).first().click()
+  await page.waitForSelector('.agenda button')
   assert.deepEqual(errors,[])
   console.log('Editor checks passed')
 } finally {

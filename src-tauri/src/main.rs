@@ -43,6 +43,7 @@ fn migrate(db: &mut Connection) -> rusqlite::Result<()> {
 
 mod analytics;
 mod applications;
+mod calendar;
 mod stages;
 
 fn main() {
@@ -57,6 +58,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             applications::list,
+            applications::application,
+            calendar::schedule,
             applications::save,
             applications::remove,
             applications::history,

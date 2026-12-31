@@ -1,3 +1,4 @@
+import { calendar } from './calendar'
 import { stageEditor } from './stages'
 import { detailsEditor, type Details } from './details'
 import { analytics } from './analytics'
@@ -16,7 +17,7 @@ const stages:Record<string,string> = {
 }
 document.body.innerHTML = `
 <aside><strong><img src="${logo}" width="32" alt="">OfferSteps</strong>
-<nav><button id="active">Вакансии</button><button id="archive">Архив</button><button id="analytics">Аналитика</button></nav>
+<nav><button id="active">Вакансии</button><button id="calendar">Календарь</button><button id="archive">Архив</button><button id="analytics">Аналитика</button></nav>
 <small>● &nbsp; Данные на устройстве</small></aside>
 <main>
 <header><h1></h1><button class="primary" id="add">＋ Вакансия</button></header>
@@ -91,6 +92,7 @@ function edit(item:Item={id:null,company:'',position:'',status:'saved',notes:'',
 async function load(){
   const seq=++request
   button('analytics').ariaPressed='false'
+  button('calendar').ariaPressed='false'
   el('.tools').hidden=false
   el('h1').textContent=archived?'Архив':'Вакансии'
   button('active').ariaPressed=String(!archived)
@@ -136,14 +138,34 @@ async function load(){
       row.insertCell().append(badge)
       row.onclick=()=>edit(item)
     }
-  }catch{panel.textContent='Не удалось загрузить вакансии. Откройте приложение OfferSteps.'}
+  }catch{if(seq===request)panel.textContent='Не удалось загрузить вакансии. Откройте приложение OfferSteps.'}
 }
-button('analytics').onclick=async()=>{
+const schedule=calendar(async id=>{
+  const seq=request
+  try {
+    const item=await invoke<Item>('application',{id})
+    if(seq===request&&!modal.open){
+      edit(item)
+      el<HTMLDetailsElement>('#steps').open=true
+      el('#steps').scrollIntoView({block:'center'})
+    }
+  }catch{if(seq===request)alert('Вакансия недоступна')}
+})
+function showPage(page:string,title:string){
   clearTimeout(timer)
   const seq=++request
-  for(const id of ['active','archive','analytics']) button(id).ariaPressed=String(id==='analytics')
-  el('h1').textContent='Аналитика'
+  for(const btn of document.querySelectorAll<HTMLButtonElement>('nav button'))btn.ariaPressed=String(btn.id===page)
+  el('h1').textContent=title
   el('.tools').hidden=el('main footer').hidden=true
+  return seq
+}
+button('calendar').onclick=()=>{
+  showPage('calendar','Календарь')
+  el('section').replaceChildren(schedule.root)
+  void schedule.refresh()
+}
+button('analytics').onclick=async()=>{
+  const seq=showPage('analytics','Аналитика')
   const panel=el('section')
   panel.textContent='Загрузка…'
   try {
@@ -169,7 +191,8 @@ async function update(deleting:boolean){
       archived=status.value==='archived'
     }
     modal.close()
-    await load()
+    if(schedule.root.isConnected)await schedule.refresh()
+    else await load()
   }catch{alert('Не удалось записать изменения. Попробуйте ещё раз.')}
   finally{pending=false}
 }

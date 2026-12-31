@@ -84,40 +84,12 @@ fn page(conn: &Connection, filter: Filter) -> rusqlite::Result<Page> {
         |r| r.get(0),
     )?;
     let mut stmt = conn.prepare(&format!(
-        "SELECT id,company,position,status,notes,grade,url,description,source,applied_on,resume,salary_min,salary_max,expected,currency,work_mode,location,recruiter,last_contact,rating,company_rating,outcome,reason FROM applications
+        "{SELECT_APPLICATION} FROM applications
         WHERE {predicate} ORDER BY {order} LIMIT 100 OFFSET ?4"
     ))?;
     let rows = stmt.query_map(
         params![filter.archived, filter.status, query, filter.offset],
-        |r| {
-            Ok(Application {
-                id: r.get(0)?,
-                company: r.get(1)?,
-                position: r.get(2)?,
-                status: r.get(3)?,
-                notes: r.get(4)?,
-                details: Details {
-                    grade: r.get(5)?,
-                    url: r.get(6)?,
-                    description: r.get(7)?,
-                    source: r.get(8)?,
-                    applied_on: r.get(9)?,
-                    resume: r.get(10)?,
-                    salary_min: r.get(11)?,
-                    salary_max: r.get(12)?,
-                    expected: r.get(13)?,
-                    currency: r.get(14)?,
-                    work_mode: r.get(15)?,
-                    location: r.get(16)?,
-                    recruiter: r.get(17)?,
-                    last_contact: r.get(18)?,
-                    rating: r.get(19)?,
-                    company_rating: r.get(20)?,
-                    outcome: r.get(21)?,
-                    reason: r.get(22)?,
-                },
-            })
-        },
+        read_application,
     )?;
     Ok(Page {
         items: rows.collect::<rusqlite::Result<_>>()?,
@@ -344,4 +316,47 @@ fn editor_payload_is_atomic_with_stage_versions() {
         )
         .unwrap();
     assert_eq!(row, ("saved".into(), 150, "Sample question".into(), 1));
+}
+
+const SELECT_APPLICATION:&str="SELECT id,company,position,status,notes,grade,url,description,source,applied_on,resume,salary_min,salary_max,expected,currency,work_mode,location,recruiter,last_contact,rating,company_rating,outcome,reason";
+
+fn read_application(r: &rusqlite::Row<'_>) -> rusqlite::Result<Application> {
+    Ok(Application {
+        id: r.get(0)?,
+        company: r.get(1)?,
+        position: r.get(2)?,
+        status: r.get(3)?,
+        notes: r.get(4)?,
+        details: Details {
+            grade: r.get(5)?,
+            url: r.get(6)?,
+            description: r.get(7)?,
+            source: r.get(8)?,
+            applied_on: r.get(9)?,
+            resume: r.get(10)?,
+            salary_min: r.get(11)?,
+            salary_max: r.get(12)?,
+            expected: r.get(13)?,
+            currency: r.get(14)?,
+            work_mode: r.get(15)?,
+            location: r.get(16)?,
+            recruiter: r.get(17)?,
+            last_contact: r.get(18)?,
+            rating: r.get(19)?,
+            company_rating: r.get(20)?,
+            outcome: r.get(21)?,
+            reason: r.get(22)?,
+        },
+    })
+}
+
+#[tauri::command]
+pub async fn application(db: State<'_, Database>, id: i64) -> Result<Application, String> {
+    with_db(db, |conn| {
+        conn.query_row(
+            &format!("{SELECT_APPLICATION} FROM applications WHERE id=?"),
+            [id],
+            read_application,
+        )
+    })
 }
