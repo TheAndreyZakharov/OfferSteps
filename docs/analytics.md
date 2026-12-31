@@ -30,3 +30,72 @@ The first submission event stores its local day at write time. Previously
 recorded timestamps are converted once using the local zone at migration.
 Changing time zone afterwards leaves the recorded day unchanged. Clearing
 a manually entered date falls back to the original submission day.
+
+## Application insights
+
+The **Application insights** panel has its own submission cohort and controls;
+it does not modify the funnel above it. Date bounds are inclusive. Combine
+company/role/location/reason substrings with exact grade, source, résumé,
+work arrangement, stage name or tag (case-insensitive). Minimum rating is
+the current vacancy score. Salary ranges overlap the advertised interval;
+enter its currency. A single known bound represents an open-ended range.
+The range is not a filter on offer pay or salary expectations.
+
+Pin a cohort, change filters and apply to compare two periods, résumés or
+strategies. With both dates set, **Compare previous period** selects the
+immediately preceding interval of the same number of calendar days. Cohorts
+can overlap. Comparisons are descriptive, not evidence of a causal effect.
+
+- Response and offer times use local calendar days from submission, not
+  working days. The first recorded invitation, scheduled/completed interview,
+  assignment, negotiation, offer/decision or employer rejection on or after
+  submission is evidence of a response. This measures when an interaction
+  was **recorded**, not when a reply reached an inbox. Review, no response,
+  candidate withdrawal and arbitrary custom statuses are not reply evidence.
+  A same-day observation is zero. Missing observations are excluded from the
+  mean and median; the sample size stays visible. Offer conversion counts
+  applications, not status events.
+- Stage measures use only each card's latest stage list. A missing list is
+  zero stages for the mean stage count; a missing individual score or time is
+  not a zero. Pass/fail rates use *decided* stage entries only, excluding
+  skipped and unfinished stages. Stage share counts distinct applications;
+  an application may have several entries with the same stage name.
+  Adjacent conversion follows recorded list order after omitting skipped
+  stages; the denominator is all applications that passed the earlier stage.
+- Stage duration uses positive minutes on passed/failed entries. Interview
+  totals and means restrict this further to stages explicitly classified as
+  interviews. Older unclassified stages are not guessed from their name.
+  Feedback time uses local wall-clock hours from scheduled start plus
+  recorded duration until the explicitly entered feedback timestamp; missing
+  or negative intervals are excluded. No-response cases have no invented
+  latency. Stage failure is not automatically an employer rejection.
+- Outcomes are mutually exclusive current states. Terminal states take
+  precedence over archive; other archived records are not open. The flow
+  shows direct successive *different* statuses in event order, skipping
+  administrative archive/restore events; each card counts once per edge.
+  The trend is by month of submission, including the eventual offer count
+  within that cohort, not offers issued during that month.
+- Offer averages use actual monthly pay, grouped by explicit currency **and**
+  gross/net basis. They exclude unknown basis/currency rather than mixing
+  incomparable amounts. Company scores prefer the company profile, falling
+  back to the application score, and are weighted by application. Interview,
+  preparation and performance scores are per stage. The scatterplot requires
+  both preparation and performance on the same entry.
+- Reasons distinguish recorded employer/candidate outcomes from failed
+  stages. Each application counts once per reason and category. Questions
+  are compared one nonblank line at a time, case-insensitively, once per
+  stage. Text stays local. Repeated questions can correspond to fewer
+  distinct applications in the drill-down.
+- The response histogram, monthly trend, flow, outcome ring, calendar heatmap,
+  score scatterplot, ranked bars and stage tables open their contributing
+  applications. The report returns bounded chart groups (12 reasons,
+  questions, flow links or stage pairs; 20 pay groups; 30 stage names; 24
+  months; 91 days). Detail rows load 30 at a time. Small samples and weak
+  results are signals to inspect, never proof of an ATS rejection.
+
+The filtered funnel and the source/résumé comparisons inside **Application
+insights** use the same advanced filters as the charts (up to 20 groups per
+comparison). The **Completed interviews** card counts completed interview
+entries even if duration is missing; the time cards require measured
+minutes. Selecting a time card opens distinct applications contributing to
+that measure, not one duplicate row per interview.
