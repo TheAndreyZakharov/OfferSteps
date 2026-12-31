@@ -52,3 +52,18 @@ Windows and Linux packaging, and the manual artifact workflow.
 For safe native smoke tests and measured query timings, follow the
 [isolated macOS QA procedure](native-qa.md) rather than opening the normal
 application with fixtures.
+
+## Local checks and contributions
+
+Run the following at the repository root before committing a change:
+
+```sh
+npm run build
+cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+cargo test --manifest-path src-tauri/Cargo.toml
+cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+```
+
+Use synthetic fixtures only. Keep the app offline, never commit personal
+records, secrets, databases or generated packages, and preserve the owner
+identity and commit conventions in the [product plan](plan.md) (section 12).

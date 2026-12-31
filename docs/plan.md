@@ -609,8 +609,7 @@ in [Technical design](architecture.md).
 
 - README.md — описание проекта и инструкции по использованию.
 - CHANGELOG.md — история изменений.
-- CONTRIBUTING.md — правила разработки и внесения изменений.
-- AGENTS.md — инструкции для AI-агентов, включая правила коммитов.
+- docs/ — engineering and contributor guidance, including the Git rules above.
 - .gitignore — исключения для локальных и генерируемых файлов.
 
 README.md должен содержать:
