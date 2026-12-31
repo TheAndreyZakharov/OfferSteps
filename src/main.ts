@@ -1,3 +1,4 @@
+import {noteEditor} from './markdown'
 import { reminders } from './reminders'
 import { timeline } from './timeline'
 import { offers } from './offers'
@@ -69,6 +70,7 @@ const status = el<HTMLSelectElement>('#status')
 const company = el<HTMLInputElement>('#company')
 const position = el<HTMLInputElement>('#position')
 const notes = el<HTMLTextAreaElement>('#notes')
+const resetNotePreview=noteEditor(notes)
 for(const [key,value] of Object.entries(stages)) status.add(new Option(value,key))
 const filter=el<HTMLSelectElement>('#filter')
 const sort=el<HTMLSelectElement>('#sort')
@@ -98,6 +100,7 @@ function edit(item:Item={id:null,archived:false,company:'',position:'',status:'s
   el('#editor h2').textContent=current?'Карточка вакансии':'Новая вакансия'
   company.value=item.company
   position.value=item.position
+  resetNotePreview()
   notes.value=item.notes
   archiveOption.checked=item.archived
   status.value=item.status
@@ -109,15 +112,15 @@ function edit(item:Item={id:null,archived:false,company:'',position:'',status:'s
   button('delete').hidden=!current
   el('#history').hidden=!current
   el<HTMLDetailsElement>('#history').open=false
-  el('ol').replaceChildren()
+  el('#history ol').replaceChildren()
   if(current) invoke<[number,string][]>('history',{id:current}).then(rows=>{
     if(current!==item.id)return
-    el('ol').replaceChildren(...rows.map(([time,key])=>{
+    el('#history ol').replaceChildren(...rows.map(([time,key])=>{
       const li=document.createElement('li')
       li.textContent=new Date(time*1000).toLocaleString('ru')+' · '+events[key]
       return li
     }))
-  }).catch(()=>el('ol').textContent='Ошибка загрузки истории')
+  }).catch(()=>el('#history ol').textContent='Ошибка загрузки истории')
   modal.showModal()
 }
 async function load(){

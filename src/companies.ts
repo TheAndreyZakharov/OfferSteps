@@ -1,3 +1,4 @@
+import { noteEditor, renderNote } from './markdown'
 import {invoke} from '@tauri-apps/api/core'
 
 type Company={name:string,count:number,active:number,rating:number|null,average:number|null}
@@ -84,10 +85,12 @@ export function companies(events:Record<string,string>,open:(id:number)=>Promise
       <footer><button>Отмена</button><button class="primary">Сохранить</button></footer>`
     const rating=dialog.querySelector('select')!
     const notes=dialog.querySelector('textarea')!
+    const resetPreview=noteEditor(notes)
     const [cancel,save]=dialog.querySelectorAll('button')
     for(let i=1;i<=5;i++)rating.add(new Option('★'.repeat(i),String(i)))
     cancel.onclick=()=>dialog.close()
     edit.onclick=()=>{
+      resetPreview()
       rating.value=String(data.rating??'')
       notes.value=data.notes
       dialog.showModal()
@@ -102,8 +105,7 @@ export function companies(events:Record<string,string>,open:(id:number)=>Promise
       }catch{dialog.querySelector('p')!.textContent='Не удалось сохранить заметки'}
       finally{save.disabled=false}
     }
-    const summary=make('p',data.notes)
-    summary.className='company-notes'
+    const summary=renderNote(data.notes)
     const jobs=make('div'),history=make('div')
     const more=make('button','Показать ещё')
     const render=(p:Profile)=>{

@@ -1,3 +1,4 @@
+import {noteEditor} from './markdown'
 import { invoke } from '@tauri-apps/api/core'
 
 type Stage = Record<string,string|number|null> & {key:string,name:string,state:string,scheduled:string}
@@ -67,6 +68,7 @@ export function stageEditor(root:HTMLDetailsElement){
         input.oninvalid=()=>{section.open=true;root.open=true}
         field.append(input)
         grid.append(field)
+        if(key==='notes'&&input instanceof HTMLTextAreaElement)noteEditor(input)
       }
       const move=(to:number)=>{
         items.splice(i,1)
