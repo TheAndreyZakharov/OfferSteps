@@ -71,7 +71,7 @@ function overview(data:Report,filters:Filters,inspect:Inspect){
   const funnel=detailTable(tr('Воронка выборки','Filtered funnel'),tr('Каждая вакансия учитывается один раз на этапе. Пропущенные статусы не подразумеваются.','Each application counts once per milestone. Skipped statuses are not inferred.'),
     [tr('Этап','Milestone'),tr('Вакансии','Applications'),tr('От откликов','Of submissions'),tr('От предыдущего','Of previous')],
     steps.map(([kind,title],i)=>({cells:[title,number(data.milestones[i]),percent(data.milestones[i],data.summary.submitted),i?percent(data.adjacent[i-1],data.milestones[i-1]):'—'],facet:{kind}})),inspect)
-  wrap.append(cards,funnel,grid(timeline(data,inspect),outcomes(data,inspect),histogram(data,inspect),calendar(data,filters.until,inspect)))
+  wrap.append(cards,funnel,grid(timeline(data,inspect),outcomes(data,inspect),histogram(data,inspect),calendar(data,filters,inspect)))
   return wrap
 }
 function stageAnalysis(r:Report,inspect:Inspect){
@@ -115,7 +115,7 @@ function signals(r:Report,inspect:Inspect){
     ranking(tr('Вопросы на интервью','Interview questions'),tr('Только завершённые этапы типа «Собеседование». Один вопрос на строку, без повторов внутри интервью. До 12 вопросов.','Completed interview stages only. One question per line, counted once per interview. Up to 12 frequent questions.'),
       r.questions.map(([key,value])=>({name:key,value,facet:{kind:'question',key}})),inspect),
     detailTable(tr('Средние предложения','Mean offer pay'),tr('Только фактическая месячная сумма, известная валюта и тип суммы. До 20 групп, без пересчёта валют.','Actual monthly pay only, with explicit currency and tax basis. Up to 20 groups; no currency conversion.'),
-      [tr('Валюта и база','Currency & basis'),tr('Среднее','Mean'),tr('Офферы','Offers')],r.salary.map(([c,b,n,a])=>({cells:[c+' · '+b,number(a),number(n)],facet:{kind:'salary',key:c,extra:b}})),inspect),
+      [tr('Валюта и база','Currency & basis'),tr('Среднее','Mean'),tr('Офферы','Offers')],r.salary.map(([c,b,n,a])=>({cells:[c+' · '+(b==='gross'?tr('до налогов','gross'):tr('на руки','net')),number(a),number(n)],facet:{kind:'salary',key:c,extra:b}})),inspect),
     detailTable(tr('Личные оценки','Personal ratings'),tr('Пропуски не считаются нулями. Оценка компании взвешена по вакансиям.','Missing scores are excluded. Company scores are weighted by application.'),
       [tr('Показатель','Dimension'),tr('Среднее из 5','Mean / 5'),'n'],r.ratings.map(([key,n,a])=>({cells:[dimensions[key]||key,number(a),number(n)],facet:{kind:'rating',key}})),inspect),
     scatter(r,inspect)

@@ -19,8 +19,8 @@ try {
       const base={
         summary:{submitted:33,offers:3,replyN:2,replyMean:2.5,replyMedian:2.5,offerN:3,offerMean:7,meanStages:2,completedInterviews:2,interviewN:2,interviewMean:30,interviewSum:60},
         milestones:[33,4,2,3,1],adjacent:[4,2,1,1],sources:[['Board',33,4,3]],resumes:[['CV',33,4,3]],
-        outcomes:[['rejected',9],['open',24]],trend:[['2026-01',5,2],['2026-03',28,1]],days:[['2026-03-01',3]],
-        waits:[['0',1],['4-7',1]],flow:[['applied','invited',4],['invited','interviewed',3]],
+        outcomes:[['rejected',9],['open',24]],trend:[['2026-01',2,2],['2026-03',31,1]],days:[['2026-03-01',3]],
+        waits:[['0',1],['4-7',1]],flow:[['applied','invited',4],['invited','interviewed',3],['constructor','__proto__',1]],
         stages:[['Synthetic screen',6,2,4,0,0,30,4,1,4,2]],paths:[['Screen','Test',2,4]],
         salary:[['USD','net',2,100]],ratings:[['company',1,5]],scatter:[[3,4,2]],reasons:[['<budget>','employer',1]],
         questions:[['<script>literal?</script>',2]]
@@ -29,6 +29,7 @@ try {
       window.__TAURI_INTERNALS__={invoke:async(command,args={})=>{
         window.__calls.push([command,args])
         if(command==='insights'){
+          if(args.filter.company==='rare')return {...base,summary:{...base.summary,submitted:10000},outcomes:[['rejected',9999],['open',1]]}
           if(args.filter.company==='error')throw new Error('synthetic')
           if(args.filter.company==='empty')return {...base,summary:{...base.summary,submitted:0}}
           if(args.filter.company==='slow')await new Promise(r=>setTimeout(r,260))
@@ -62,17 +63,46 @@ try {
     await page.locator('.funnel .chips').getByRole('button',{name:/Last source/}).waitFor()
     assert(await page.evaluate(()=>window.__calls.some(([cmd,a])=>cmd==='funnel_groups'&&a.offset===20&&a.dimension==='source')))
     await page.locator('.funnel header button').click()
+    const donut=root.locator('.ins-donut'),trend=root.locator('.ins-trend')
+    await trend.waitFor()
+    // All chart numbers are visible without hovering, and equal-valued points
+    // remain individually keyboard selectable.
+    assert(await trend.getByText('0',{exact:true}).isVisible())
+    assert(await trend.getByText('40',{exact:true}).isVisible())
+    assert.equal(await root.locator('.ins-trend-key .ins-swatch').count(),2)
+    assert.equal(await trend.locator('[role=button]').count(),4)
+    assert.equal(await root.locator('.ins-weekday').count(),7)
+    assert.equal(await root.locator('.ins-day').count(),91)
+    assert.equal(await root.locator('.ins-heat-key .ins-swatch').count(),4)
+    const activeDay=root.locator('button.ins-day').first(),zeroDay=root.locator('span.ins-day').first()
+    for(const colorScheme of ['light','dark']){
+      await page.emulateMedia({colorScheme})
+      assert.notEqual(await activeDay.evaluate(n=>getComputedStyle(n).backgroundColor),await zeroDay.evaluate(n=>getComputedStyle(n).backgroundColor),colorScheme+' heatmap fill')
+    }
+    await page.emulateMedia({colorScheme:'light'})
+    const openColor=await donut.locator('[data-outcome=open]').evaluate(n=>getComputedStyle(n).stroke)
+    const openKey=root.locator('.ins-outcome-key [data-outcome=open]')
+    assert.equal(openColor,await openKey.locator('.ins-swatch').evaluate(n=>getComputedStyle(n).backgroundColor))
+    assert.equal(await openKey.locator('strong').evaluate(n=>getComputedStyle(n).marginBottom),'0px')
+    const marker=donut.locator('[data-outcome=open]')
+    await marker.focus();await page.keyboard.press('Tab');await page.keyboard.press('Shift+Tab')
+    assert.equal(await marker.evaluate(n=>getComputedStyle(n).strokeWidth),'15px')
+    await page.keyboard.press('Enter');await dialog.waitFor()
+    assert(await page.evaluate(()=>window.__calls.some(([c,a])=>c==='insight_members'&&a.facet.kind==='outcome'&&a.facet.key==='open')))
+    await page.keyboard.press('Escape')
     await root.locator('.ins-kpis button').first().click();await dialog.locator('.ins-members button').first().waitFor()
     assert.equal(await dialog.locator('.ins-members button').count(),30)
     await dialog.locator(':scope>button').click()
     await dialog.getByRole('button',{name:/Synthetic company 33/}).waitFor()
     await page.keyboard.press('Escape')
     await root.locator('.ins-tabs [data-tab=stages]').click()
+    await root.locator('.ins-flow [role=button][aria-label*="constructor → __proto__"]').waitFor()
     await root.locator('.ins-plot [role=button]').first().focus()
     await page.keyboard.press('Enter');await dialog.waitFor()
     assert(await page.evaluate(()=>window.__calls.some(([cmd,a])=>cmd==='insight_members'&&a.facet.kind==='flow'&&a.facet.key==='applied')))
     await page.keyboard.press('Escape')
     await root.locator('.ins-tabs [data-tab=signals]').click()
+    await root.getByRole('button',{name:language==='ru'?'USD · на руки':'USD · net',exact:true}).waitFor()
     await root.getByText('<script>literal?</script>',{exact:true}).click()
     await dialog.locator('.ins-members button').first().click()
     await page.locator('#editor[open]').waitFor();await page.keyboard.press('Escape')
@@ -80,12 +110,31 @@ try {
     await root.locator('[name=from]').fill('2026-03-01');await root.locator('[name=until]').fill('2026-03-07')
     await root.locator('.ins-actions button').last().click()
     await root.locator('.ins-compare').waitFor()
+    // Days outside the selected seven-day period are not misrepresented
+    // as zero-count observations.
+    assert.equal(await root.locator('.ins-day').count(),7)
+    assert.equal(await root.locator('.ins-day').first().getAttribute('data-day'),'2026-03-01')
+    assert.equal(await root.locator('.ins-day').last().getAttribute('data-day'),'2026-03-07')
+    assert.equal(await root.locator('.ins-day[data-count="0"]').count(),6)
+    assert((await root.locator('.ins-day').first().boundingBox()).width<35)
     assert(await page.evaluate(()=>window.__calls.some(([c,a])=>c==='insights'&&a.filter.from==='2026-02-22'&&a.filter.until==='2026-02-28')))
     await root.locator('.ins-compare button').first().click();await dialog.locator('.ins-members button').first().waitFor()
     assert(await page.evaluate(()=>window.__calls.filter(([c])=>c==='insight_members').at(-1)[1].filter.from==='2026-02-22'))
     await page.keyboard.press('Escape')
     await root.locator('form summary').click()
     const company=root.locator('[name=company]'),apply=root.locator('button[type=submit]')
+    await company.fill('rare');await apply.click()
+    await root.locator('.ins-outcome-key [data-outcome=open] strong').getByText('1',{exact:true}).waitFor()
+    // The rare segment stays proportional rather than receiving a fabricated
+    // minimum circumference; color is stable when outcome ordering changes.
+    const segment=root.locator('.ins-donut [data-outcome=open]')
+    const ratio=await segment.evaluate(n=>n.getTotalLength()/(2*Math.PI*42))
+    assert(Math.abs(ratio-.0001)<.00001,ratio+' rare arc ratio')
+    assert((await root.locator('.ins-outcome-key [data-outcome=open]').innerText()).includes('<'), 'a positive rare share must not be displayed as zero')
+    assert.equal(await segment.evaluate(n=>getComputedStyle(n).stroke),openColor)
+    await page.emulateMedia({colorScheme:'dark'})
+    assert.equal(await segment.evaluate(n=>getComputedStyle(n).stroke),await root.locator('.ins-outcome-key [data-outcome=open] .ins-swatch').evaluate(n=>getComputedStyle(n).backgroundColor))
+    await page.emulateMedia({colorScheme:'light'})
     await company.fill('slow');await apply.click()
     await company.fill('empty');await apply.click()
     await root.locator('.ins-results h3').filter({hasText:language==='en'?'No submissions':'Нет откликов'}).waitFor()

@@ -1,4 +1,5 @@
-import { btn, dateName, el, number, percent, statusName, tr, type Facet, type Inspect, type Report } from './insight-model'
+import { language } from './locale'
+import { btn, dateName, el, number, percent, statusName, tr, type Facet, type Inspect, type Report, type Filters } from './insight-model'
 
 type Entry = { label:string; value:number; facet:Facet }
 const ns='http://www.w3.org/2000/svg'
@@ -25,6 +26,7 @@ function dataRows(entries:Entry[],inspect:Inspect){
   const list=el('div');list.className='ins-data'
   for(const e of entries){
     const b=btn('',()=>inspect(e.label,e.facet))
+    b.disabled=!e.value
     b.append(el('span',e.label),el('strong',number(e.value)));list.append(b)
   }
   return list
@@ -35,62 +37,110 @@ export function section(title:string,description:string){
   return box
 }
 function empty(){return el('p',tr('Пока нет подходящих записей.','No matching observations yet.'))}
-function withTable(svg:SVGElement,entries:Entry[],inspect:Inspect){
-  const box=el('div');box.append(svg)
+function withTable(svg:SVGElement,entries:Entry[],inspect:Inspect,caption?:string){
+  const box=el('div'),viewport=el('div');viewport.className='ins-svg-scroll';viewport.append(svg);box.append(viewport)
+  if(svg.classList.contains('ins-flow')){viewport.tabIndex=0;viewport.ariaLabel=svg.getAttribute('aria-label')}
+  if(caption)box.append(el('small',caption))
   const details=el('details');details.append(el('summary',tr('Значения графика','Chart values')),dataRows(entries,inspect));box.append(details)
   return box
 }
 
+function legendItem(label:string,color:string) {
+  const item=el('span');item.className='ins-legend-item'
+  const swatch=el('i');swatch.className='ins-swatch';swatch.style.setProperty('--swatch',color);swatch.ariaHidden='true'
+  item.append(swatch,el('span',label));return item
+}
+function axisStep(max:number) {
+  const magnitude=10**Math.floor(Math.log10(Math.max(1,max/3)))
+  return Math.max(1,([1,2,5,10].find(n=>n*magnitude>=max/3)||10)*magnitude)
+}
 export function timeline(report:Report,inspect:Inspect){
   const title=tr('Динамика откликов','Submission trend')
-  const box=section(title,tr('По месяцу отклика. Синий: отклики. Серый: вакансии, дошедшие до оффера.','By submission month. Blue: applications. Grey: applications that reached an offer.'))
+  const box=section(title,tr('До 24 календарных месяцев до последнего отклика включительно. Офферы относятся к месяцу исходного отклика.',
+    'Up to the latest 24 calendar months ending with the latest submission. Offers are attributed to the original submission month.'))
   if(!report.trend.length){box.append(empty());return box}
   const map=new Map(report.trend.map(([m,n,o])=>[m,[n,o]]))
   const last=report.trend[report.trend.length-1][0]
   const end=new Date(last+'-01T12:00:00Z'),start=new Date(report.trend[0][0]+'-01T12:00:00Z')
-  // The plotted window is bounded even if the database spans many decades.
   const floor=new Date(end);floor.setUTCMonth(floor.getUTCMonth()-23)
   if(start<floor)start.setTime(floor.getTime())
   const months:string[]=[]
   while(start<=end){months.push(start.toISOString().slice(0,7));start.setUTCMonth(start.getUTCMonth()+1)}
-  const width=360,height=142,svg=plot(width,height,title),max=Math.max(1,...months.map(m=>map.get(m)?.[0]||0))
-  const x=(i:number)=>months.length===1?width/2:22+(width-44)*i/(months.length-1)
-  const y=(v:number)=>105-80*v/max
-  for(const h of [25,65,105])svg.append(svgNode('line',{x1:22,x2:338,y1:h,y2:h,class:'ins-gridline'}))
-  const entries:Entry[]=[]
+  const width=360,height=158,svg=plot(width,height,title)
+  svg.classList.add('ins-trend')
+  const max=Math.max(1,...months.map(m=>map.get(m)?.[0]||0))
+  const tickStep=axisStep(max),tickCount=Math.ceil(max/tickStep),top=tickCount*tickStep
+  const x=(i:number)=>months.length===1?200:52+(width-70)*i/(months.length-1)
+  const y=(v:number)=>124-100*v/top
+  const marks=Array.from({length:tickCount+1},(_,i)=>i*tickStep)
+  for(const tick of marks){
+    const line=svgNode('line',{x1:48,x2:344,y1:y(tick),y2:y(tick),class:'ins-gridline'})
+    svg.append(line);text(svg,44,y(tick)+4,number(tick),'end')
+  }
+  const entries:Entry[]=[],colors=['var(--accent)','var(--muted)'],labels=[tr('Отклики','Submissions'),tr('Офферы','Offers')]
   for(const k of [0,1]){
-    const color=k?'var(--muted)':'var(--accent)'
     const points=months.map((m,i)=>x(i)+','+y(map.get(m)?.[k]||0)).join(' ')
-    svg.append(svgNode('polyline',{points,fill:'none',stroke:color,'stroke-width':2,'stroke-linejoin':'round'}))
+    svg.append(svgNode('polyline',{points,fill:'none',stroke:colors[k],'stroke-width':2,'stroke-linejoin':'round',
+      ...(k?{'stroke-dasharray':'4 3'}:{})}))
+  }
+  // When both series share a coordinate, an outer submissions ring and an
+  // inner offer dot remain independently selectable.
+  for(const k of [0,1]){
     months.forEach((m,i)=>{
-      const val=map.get(m)?.[k]||0,mark=svgNode('circle',{cx:x(i),cy:y(val),r:4,fill:color})
-      const label=dateName(m,true)+' · '+(k?tr('Офферы','Offers'):tr('Отклики','Submissions'))
-      const facet={kind:k?'monthOffers':'month',key:m}
-      if(val)clickMark(mark,label+' · '+val,()=>inspect(label,facet))
-      svg.append(mark);if(val)entries.push({label,value:val,facet})
+      const [submissions,offers]=map.get(m)||[0,0],val=k?offers:submissions,coincident=submissions===offers
+      const mark=svgNode('circle',{cx:x(i),cy:y(val),r:coincident?(k?2.7:5):3.7,fill:coincident&&!k?'none':colors[k],
+        ...(coincident&&!k?{stroke:colors[k],'stroke-width':1.8,'pointer-events':'visibleStroke'}:{})})
+      const label=dateName(m,true)+' · '+labels[k],facet={kind:k?'monthOffers':'month',key:m}
+      if(val)clickMark(mark,label+' · '+number(val),()=>inspect(label,facet))
+      svg.append(mark);entries.push({label,value:val,facet})
     })
   }
-  text(svg,22,132,dateName(months[0],true))
-  if(months.length>1)text(svg,338,132,dateName(last,true),'end')
-  box.append(withTable(svg,entries,inspect));return box
+  const labelMonth=(i:number,anchor='middle')=>text(svg,x(i),144,dateName(months[i],true),anchor)
+  if(months.length===1)labelMonth(0)
+  else{
+    labelMonth(0,'start')
+    if(months.length>=5)labelMonth(Math.floor((months.length-1)/2))
+    labelMonth(months.length-1,'end')
+  }
+  const legend=el('div');legend.className='ins-legend ins-trend-key'
+  labels.forEach((label,k)=>legend.append(legendItem(label,colors[k])))
+  box.append(legend,withTable(svg,entries,inspect));return box
 }
 
+const outcomeColors:Record<string,string>={
+  open:'var(--accent)',accepted:'var(--ins-accepted)',rejected:'var(--ins-rejected)',withdrawn:'var(--ins-withdrawn)',
+  silent:'var(--ins-silent)',closed:'var(--ins-closed)',archived:'var(--ins-archived)'
+}
+function outcomeName(key:string) {
+  return key==='withdrawn'?tr('Отказ кандидата / от оффера','Candidate withdrawal / offer decline'):statusName(key)
+}
 export function outcomes(report:Report,inspect:Inspect){
   const title=tr('Итоги процессов','Process outcomes')
   const box=section(title,tr('Текущий исход каждой вакансии: категории не пересекаются.','One current outcome per application. Categories do not overlap.'))
-  const entries=report.outcomes.map(([key,value])=>({label:statusName(key),value,facet:{kind:'outcome',key}}))
   const total=report.summary.submitted
   if(!total){box.append(empty());return box}
   const svg=plot(160,120,title);svg.classList.add('ins-donut')
-  const colors=['var(--accent)','var(--ins-tone2)','var(--ins-tone3)','var(--ins-tone4)','var(--ins-tone5)','var(--ins-tone6)','var(--ins-tone7)']
-  const radius=42,circ=2*Math.PI*radius;let at=0
-  entries.forEach((e,i)=>{
-    const length=e.value/total*circ,mark=svgNode('circle',{cx:80,cy:60,r:radius,fill:'none',stroke:colors[i%colors.length],
-      'stroke-width':11,'stroke-dasharray':Math.max(.2,length-(entries.length>1?1:0))+' '+circ,'stroke-dashoffset':-at,transform:'rotate(-90 80 60)'})
-    at+=length;clickMark(mark,e.label+' · '+percent(e.value,total),()=>inspect(e.label,e.facet));svg.append(mark)
-  })
-  text(svg,80,65,number(total),'middle')
-  box.append(svg,dataRows(entries,inspect));return box
+  const counts=new Map(report.outcomes),radius=42,cx=80,cy=60
+  const key=el('div');key.className='ins-outcome-key'
+  let at=0
+  for(const [kind,color] of Object.entries(outcomeColors)){
+    const count=counts.get(kind)||0;if(!count)continue
+    const length=count/total*2*Math.PI,angle=at-Math.PI/2
+    const start=[cx+radius*Math.cos(angle),cy+radius*Math.sin(angle)]
+    const end=[cx+radius*Math.cos(angle+length),cy+radius*Math.sin(angle+length)]
+    const mark=count===total?svgNode('circle',{cx,cy,r:radius}):
+      svgNode('path',{d:'M '+start.join(' ')+' A '+radius+' '+radius+' 0 '+(length>Math.PI?1:0)+' 1 '+end.join(' ')})
+    mark.setAttribute('fill','none');mark.setAttribute('stroke',color);mark.setAttribute('stroke-width','11')
+    mark.setAttribute('pointer-events','visibleStroke')
+    mark.setAttribute('data-outcome',kind);at+=length
+    const label=outcomeName(kind),share=percent(count,total),facet={kind:'outcome',key:kind}
+    clickMark(mark,label+' · '+number(count)+' · '+share,()=>inspect(label,facet));svg.append(mark)
+    const row=btn('',()=>inspect(label,facet));row.dataset.outcome=kind
+    row.append(legendItem(label,color),el('strong',number(count)),el('span',share));key.append(row)
+  }
+  text(svg,80,61,number(total),'middle')
+  text(svg,80,76,tr('Всего','Total'),'middle')
+  box.append(svg,key);return box
 }
 
 export function histogram(report:Report,inspect:Inspect){
@@ -103,40 +153,61 @@ export function histogram(report:Report,inspect:Inspect){
     const val=map.get(b)||0,h=val/max*67,mark=svgNode('rect',{x:12+i*61,y:88-h,width:43,height:Math.max(1,h),rx:3,fill:val?'var(--accent)':'var(--line)'})
     const label=b+' '+tr('дн.','days'),facet={kind:'bucket',key:b}
     if(val){clickMark(mark,label+' · '+val,()=>inspect(label,facet)); entries.push({label,value:val,facet})}
-    svg.append(mark);text(svg,33+i*61,109,b.replaceAll('-','–'),'middle');text(svg,33+i*61,80-h,String(val),'middle')
+    svg.append(mark);text(svg,33+i*61,109,b.replaceAll('-','–'),'middle');text(svg,33+i*61,80-h,number(val),'middle')
   })
   box.append(withTable(svg,entries,inspect));return box
 }
 
-export function calendar(report:Report,until:string|number|undefined,inspect:Inspect){
+export function calendar(report:Report,filters:Filters,inspect:Inspect){
   const title=tr('Календарь откликов','Submission calendar')
-  const box=section(title,tr('Последние 13 недель до конца периода или последнего отклика. Темнее означает больше откликов.','Last 13 weeks up to the end date or latest submission. Darker cells indicate more submissions.'))
-  const endDay=typeof until==='string'?until:report.days.at(-1)?.[0]
+  const box=section(title,tr('До 13 недель в пределах выбранного периода. Более насыщенный синий означает больше откликов.',
+    'Up to 13 weeks within the selected period. Stronger blue indicates more submissions.'))
+  const endDay=typeof filters.until==='string'?filters.until:report.days.at(-1)?.[0]
   if(!endDay){box.append(empty());return box}
   const end=new Date(endDay+'T12:00:00Z'),start=new Date(end);start.setUTCDate(start.getUTCDate()-90)
-  const map=new Map(report.days),max=Math.max(1,...map.values())
+  const floor=typeof filters.from==='string'?new Date(filters.from+'T12:00:00Z'):null
+  if(floor&&floor>start)start.setTime(floor.getTime())
+  const map=new Map(report.days.filter(([d])=>d>=start.toISOString().slice(0,10)&&d<=endDay)),max=Math.max(0,...map.values())
+  const thresholds=[...new Set(Array.from({length:4},(_,i)=>Math.ceil(max*(i+1)/4)))].filter(n=>n>0)
+  const weight=(n:number)=>thresholds.length<=1?100:Math.round(30+70*thresholds.findIndex(t=>n<=t)/(thresholds.length-1))
   const grid=el('div');grid.className='ins-calendar';const monday=(start.getUTCDay()+6)%7
-  for(let i=0;i<91;i++){
+  const weekday=new Intl.DateTimeFormat(language,{weekday:'short',timeZone:'UTC'})
+  for(let i=0;i<7;i++){
+    const label=el('small',weekday.format(new Date(Date.UTC(2026,0,5+i,12))))
+    label.className='ins-weekday';label.style.gridRow=String(i+1);label.style.gridColumn='1';grid.append(label)
+  }
+  const days=Math.round((end.getTime()-start.getTime())/86400000)+1
+  for(let i=0;i<days;i++){
     const d=new Date(start);d.setUTCDate(start.getUTCDate()+i)
-    const key=d.toISOString().slice(0,10),n=map.get(key)||0,label=dateName(key)+' · '+n
+    const key=d.toISOString().slice(0,10),n=map.get(key)||0,label=dateName(key)+' · '+number(n)
     const cell=n?btn('',()=>inspect(label,{kind:'day',key})):el('span')
-    cell.style.gridRow=String((i+monday)%7+1);cell.style.gridColumn=String(Math.floor((i+monday)/7)+1)
-    cell.style.setProperty('--weight',Math.max(22,(n/max)**.55*100)+'%');cell.title=label
+    cell.className='ins-day';cell.dataset.day=key;cell.dataset.count=String(n)
+    cell.style.gridRow=String((i+monday)%7+1);cell.style.gridColumn=String(Math.floor((i+monday)/7)+2)
+    cell.style.setProperty('--weight',weight(n)+'%');cell.title=label
     if(n)cell.ariaLabel=label
     grid.append(cell)
   }
-  box.append(grid,el('small',dateName(start.toISOString().slice(0,10))+' — '+dateName(endDay)))
-  return box
+  const legend=el('div');legend.className='ins-legend ins-heat-key'
+  legend.ariaLabel=tr('Откликов за день','Submissions per day')
+  legend.append(legendItem('0','var(--soft)'))
+  thresholds.forEach((t,i)=>{
+    const low=i?thresholds[i-1]+1:1
+    const item=legendItem(low===t?number(t):number(low)+'–'+number(t),'var(--accent)')
+    item.querySelector('i')!.style.setProperty('--swatch','color-mix(in srgb,var(--accent) '+weight(t)+'%,var(--soft))')
+    legend.append(item)
+  })
+  box.append(grid,el('small',dateName(start.toISOString().slice(0,10))+' — '+dateName(endDay)),legend);return box
 }
 
 export function flow(report:Report,inspect:Inspect){
   const title=tr('Переходы между статусами','Status flow')
-  const box=section(title,tr('До 12 частых прямых переходов. Толщина линии показывает число разных вакансий. Архивирование не считается переходом.','Up to 12 frequent direct transitions. Ribbon width represents distinct applications. Archiving does not change the path.'))
+  const box=section(title,tr('До 12 частых прямых переходов. Толщина линии показывает число разных вакансий на каждом переходе; одна вакансия может учитываться в нескольких линиях. Архивирование не считается переходом.','Up to 12 frequent direct transitions. Ribbon width represents distinct applications per transition; one application may appear in several ribbons. Archiving does not change the path.'))
   if(!report.flow.length){box.append(empty());return box}
   const entries=report.flow.map(([s,d,value])=>({label:statusName(s)+' → '+statusName(d),value,facet:{kind:'flow',key:s,extra:d}}))
   const sides=[new Map<string,number>(),new Map<string,number>()]
   report.flow.forEach(([s,d,n])=>{for(const [i,k] of [s,d].entries())sides[i].set(k,(sides[i].get(k)||0)+n)})
   const height=Math.max(160,Math.max(sides[0].size,sides[1].size)*34+32),svg=plot(580,height,title)
+  svg.classList.add('ins-flow')
   const sum=report.flow.reduce((s,r)=>s+r[2],0),k=(height-24-Math.max(sides[0].size,sides[1].size)*17)/sum
   const cursor=[new Map<string,number>(),new Map<string,number>()]
   sides.forEach((m,i)=>{
@@ -170,7 +241,7 @@ export function scatter(report:Report,inspect:Inspect){
     const dot=svgNode('circle',{cx:46+(p-1)*58,cy:118-(r-1)*23,r:3+Math.sqrt(n/max)*7,fill:'var(--accent)'})
     clickMark(dot,desc+' · '+n,()=>inspect(desc,facet));svg.append(dot);entries.push({label:desc,value:n,facet})
   }
-  box.append(withTable(svg,entries,inspect),el('small',tr('X: подготовка · Y: выступление','X: preparation · Y: performance')));return box
+  box.append(withTable(svg,entries,inspect,tr('X: подготовка · Y: выступление','X: preparation · Y: performance')));return box
 }
 
 /** Shares, not raw counts: this comparison remains useful for unequal cohorts. */

@@ -2,7 +2,11 @@ import { language } from './locale'
 
 export const tr = (ru: string, en: string) => language === 'ru' ? ru : en
 export const number = (x: number | null) => x === null ? '—' : x.toLocaleString(language, { maximumFractionDigits: 1 })
-export const percent = (a: number, b: number) => b ? (a / b).toLocaleString(language, { style: 'percent', maximumFractionDigits: 1 }) : '—'
+export const percent = (a: number, b: number) => {
+  if(!b)return '—'
+  const share=a/b,format=(n:number)=>n.toLocaleString(language,{style:'percent',maximumFractionDigits:1})
+  return share>0&&share<.0005?'< '+format(.001):share<1&&share>=.9995?'> '+format(.999):format(share)
+}
 export type Summary = {
   submitted:number; offers:number; replyN:number; replyMean:number|null; replyMedian:number|null; offerN:number; offerMean:number|null;
   meanStages:number|null; completedInterviews:number; interviewN:number; interviewMean:number|null; interviewSum:number|null
@@ -26,13 +30,16 @@ export function btn(text:string, action:()=>void) {
   node.type='button';node.onclick=action
   return node
 }
-export const statusName = (key:string) => ({
+export const statusName = (key:string) => {
+  const labels:Record<string,string>={
   saved:tr('Сохранена','Saved'), applied:tr('Отклик','Applied'), review:tr('Рассмотрение','Under review'),
   invited:tr('Приглашение','Invited'), scheduled:tr('Интервью назначено','Scheduled'), interviewed:tr('Интервью пройдено','Interviewed'),
   waiting:tr('Ожидание','Awaiting feedback'), task:tr('Задание','Assignment'), negotiation:tr('Переговоры','Negotiation'),
   offer:tr('Оффер','Offer'),accepted:tr('Оффер принят','Accepted'),declined:tr('Оффер отклонён','Declined'),withdrawn:tr('Отказ кандидата','Candidate withdrawal'),
   rejected:tr('Отказ работодателя','Employer rejection'),silent:tr('Без ответа','No response'),closed:tr('Закрыта','Closed'),
   archived:tr('Архив','Archived'),open:tr('В работе','In progress')
-} as Record<string,string>)[key]||key
+  }
+  return Object.hasOwn(labels,key)?labels[key]:key
+}
 export const dateName = (d:string,month=false)=>new Intl.DateTimeFormat(language,month?{year:'numeric',month:'short',timeZone:'UTC'}:
   {year:'numeric',month:'short',day:'numeric',timeZone:'UTC'}).format(new Date(d+(month?'-01':'')+'T12:00:00Z'))
