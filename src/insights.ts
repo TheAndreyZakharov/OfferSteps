@@ -112,7 +112,7 @@ function signals(r:Report,inspect:Inspect){
   return grid(comparison('source',r.sources),comparison('resume',r.resumes),
     ranking(tr('Причины отказа','Recorded reasons'),tr('До 12 частых причин. Число разных вакансий в каждой категории.','Up to 12 frequent reasons. Distinct applications per category.'),
       r.reasons.map(([key,p,value])=>({name:party[p]+' · '+key,value,facet:{kind:'reason',key,extra:p}})),inspect),
-    ranking(tr('Вопросы на интервью','Interview questions'),tr('Один вопрос на строку. Повторы внутри одного этапа учитываются один раз. До 12 частых вопросов.','One question per line. Repeats within one stage count once. Up to 12 frequent questions.'),
+    ranking(tr('Вопросы на интервью','Interview questions'),tr('Только завершённые этапы типа «Собеседование». Один вопрос на строку, без повторов внутри интервью. До 12 вопросов.','Completed interview stages only. One question per line, counted once per interview. Up to 12 frequent questions.'),
       r.questions.map(([key,value])=>({name:key,value,facet:{kind:'question',key}})),inspect),
     detailTable(tr('Средние предложения','Mean offer pay'),tr('Только фактическая месячная сумма, известная валюта и тип суммы. До 20 групп, без пересчёта валют.','Actual monthly pay only, with explicit currency and tax basis. Up to 20 groups; no currency conversion.'),
       [tr('Валюта и база','Currency & basis'),tr('Среднее','Mean'),tr('Офферы','Offers')],r.salary.map(([c,b,n,a])=>({cells:[c+' · '+b,number(a),number(n)],facet:{kind:'salary',key:c,extra:b}})),inspect),

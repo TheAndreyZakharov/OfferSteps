@@ -9,7 +9,7 @@ SELECT json_object(
         'interviewMean',(SELECT avg(minutes) FROM st WHERE kind='interview' AND decided AND minutes>0),
         'interviewSum',(SELECT sum(minutes) FROM st WHERE kind='interview' AND decided AND minutes>0)),
     'milestones',json_array(count(*),count(*) FILTER(WHERE invited),count(*) FILTER(WHERE interviewed),count(*) FILTER(WHERE offered),count(*) FILTER(WHERE accepted)),
-    'adjacent',json_array(count(*) FILTER(WHERE invited),count(*) FILTER(WHERE invite_interview),count(*) FILTER(WHERE interview_offer),count(*) FILTER(WHERE accepted)),
+    'adjacent',json_array(count(*) FILTER(WHERE submitted_invited),count(*) FILTER(WHERE invite_interview),count(*) FILTER(WHERE interview_offer),count(*) FILTER(WHERE accepted)),
     'sources',(SELECT json_group_array(json_array(name,n,invited,offers)) FROM (
         SELECT source name,count(*) n,sum(invited) invited,sum(offered) offers FROM facts GROUP BY source ORDER BY n DESC,name LIMIT 20)),
     'resumes',(SELECT json_group_array(json_array(name,n,invited,offers)) FROM (

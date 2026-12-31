@@ -19,8 +19,8 @@ fn database() -> Connection {
       (3,'silent',unixepoch('2026-03-10T12:00','utc'));
     INSERT INTO stage_versions(application_id,snapshot) VALUES
       (1,'[{"name":"Obsolete","state":"failed","minutes":900}]'),
-      (1,'[{"name":"Screen","state":"passed","kind":"interview","scheduled":"2026-03-01T10:00","feedback_at":"2026-03-01T11:30","minutes":30,"preparation":3,"rating":4,"interview_rating":5,"questions":"Why?\nwhy?\nNext?"},{"name":"Task","state":"failed","kind":"other","minutes":180,"reason":"Budget","questions":"Why?"},{"name":"Final","state":"skipped","minutes":10}]'),
-      (2,'[{"name":"Screen","state":"scheduled","kind":"interview","minutes":30}]');
+      (1,'[{"name":"Screen","state":"passed","kind":"interview","scheduled":"2026-03-01T10:00","feedback_at":"2026-03-01T11:30","minutes":30,"preparation":3,"rating":4,"interview_rating":5,"questions":"Why?\nwhy?\nNext?"},{"name":"Task","state":"failed","kind":"other","minutes":180,"reason":"Budget","questions":"Task-only question?"},{"name":"Final","state":"skipped","minutes":10}]'),
+      (2,'[{"name":"Screen","state":"scheduled","kind":"interview","minutes":30,"questions":"Planned question?"}]');
     UPDATE offers SET salary=200,currency='USD',basis='gross',rating=5 WHERE application_id=2;
     "#).unwrap();
     db
@@ -45,7 +45,7 @@ fn evidence_denominators_and_no_implied_milestones() {
         json!(["Screen", 2, 1, 0, 1, 0, 30.0, 1, 1.0, 1, 0])
     );
     assert_eq!(r["paths"], json!([["Screen", "Task", 1, 1]]));
-    assert_eq!(r["questions"][0], json!(["Why?", 2]));
+    assert_eq!(r["questions"], json!([["Next?", 1], ["Why?", 1]]));
     assert_eq!(r["salary"], json!([["USD", "gross", 1, 200.0]]));
     assert_eq!(r["flow"], json!([["invited", "rejected", 1]]));
     assert_eq!(r["scatter"], json!([[3, 4, 1]]));
@@ -172,4 +172,27 @@ fn stable_paging_and_chart_limits() {
     assert_eq!(a[30], b[0]);
     assert!(a[0].0 > a[29].0);
     assert_eq!(facet.members(&db, &f, 60).unwrap().len(), 8);
+}
+
+#[test]
+fn pre_submission_milestones_are_not_forward_conversions_or_measured_responses() {
+    let mut db = Connection::open_in_memory().unwrap();
+    crate::migrate(&mut db).unwrap();
+    db.execute_batch("INSERT INTO applications(company,position,applied_on) VALUES
+       ('A','Prior events',''),('B','Later invite',''),('C','Prior day','2026-03-03'),
+       ('D','Same manual day','2026-03-03'),('E','Invited twice','2026-03-03');
+       INSERT INTO events(application_id,status,created_at) VALUES
+       (1,'invited',unixepoch('2026-03-02T09:00','utc')),(1,'offer',unixepoch('2026-03-02T10:00','utc')),(1,'applied',unixepoch('2026-03-02T11:00','utc')),
+       (2,'applied',unixepoch('2026-03-02T09:00','utc')),(2,'invited',unixepoch('2026-03-02T11:00','utc')),
+       (3,'invited',unixepoch('2026-03-02T11:00','utc')),(4,'invited',unixepoch('2026-03-03T11:00','utc')),
+       (5,'invited',unixepoch('2026-03-02T11:00','utc')),(5,'invited',unixepoch('2026-03-05T11:00','utc'));").unwrap();
+    let r = report(&db, &InsightFilter::default()).unwrap();
+    let funnel =
+        serde_json::to_value(crate::funnel::calculate(&db, &Default::default()).unwrap()).unwrap();
+    assert_eq!(r["milestones"], json!([5, 5, 0, 1, 0]));
+    assert_eq!(r["adjacent"], json!([3, 0, 0, 0]));
+    assert_eq!(r["milestones"], funnel["counts"]);
+    assert_eq!(r["adjacent"], funnel["overlap"]);
+    assert_eq!(r["summary"]["replyN"], 3);
+    assert_eq!(r["summary"]["offerN"], 0);
 }

@@ -8,7 +8,10 @@ use tauri::State;
 const COHORT: &str = "
 WITH history AS (
  SELECT application_id,
+   min(CASE WHEN status='applied' THEN id END) AS submission_id,
    min(CASE WHEN status='invited' THEN id END) AS invitation_id,
+   max(CASE WHEN status='invited' THEN id END) AS last_invitation_id,
+   date(max(CASE WHEN status='invited' THEN created_at END),'unixepoch','localtime') AS last_invitation_day,
    min(CASE WHEN status='interviewed' THEN id END) AS interview_id,
    max(CASE WHEN status='interviewed' THEN id END) AS last_interview_id,
    max(CASE WHEN status IN ('offer','accepted','declined') THEN id END) AS offer_id,
@@ -21,6 +24,8 @@ WITH history AS (
  SELECT a.id,a.company,a.position,a.status,a.archived,trim(a.source) source,trim(a.resume) resume,
         coalesce(nullif(a.applied_on,''),a.submitted_on) AS applied,
         h.invitation_id,h.interview_id,h.last_interview_id,h.offer_id,
+        CASE WHEN a.applied_on='' AND h.submission_id IS NOT NULL THEN h.last_invitation_id>h.submission_id
+             ELSE h.last_invitation_day>=coalesce(nullif(a.applied_on,''),a.submitted_on) END AS submitted_invited,
         coalesce(h.invited,0) invited,coalesce(h.interviewed,0) interviewed,
         coalesce(h.offered,0) offered,coalesce(h.accepted,0) accepted
  FROM applications a LEFT JOIN history h ON a.id=h.application_id
@@ -110,7 +115,7 @@ pub(super) fn calculate(db: &Connection, f: &Filter) -> rusqlite::Result<Report>
       count(*) FILTER(WHERE invitation_id<last_interview_id),count(*) FILTER(WHERE interview_id<offer_id),
       count(*) FILTER(WHERE NOT archived AND status NOT IN ('closed','rejected','withdrawn','declined','accepted','silent')),
       count(*) FILTER(WHERE status='rejected'),count(*) FILTER(WHERE status IN ('withdrawn','declined')),
-      count(*) FILTER(WHERE status='silent'),count(DISTINCT source),count(DISTINCT resume),{},{},count(*) FILTER(WHERE invited)
+      count(*) FILTER(WHERE status='silent'),count(DISTINCT source),count(DISTINCT resume),{},{},count(*) FILTER(WHERE submitted_invited)
       FROM selected",Dimension::Source.initial_page(),Dimension::Resume.initial_page());
     db.query_row(&sql, f.args(), |row| {
         let groups = |col| {

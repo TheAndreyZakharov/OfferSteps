@@ -4,6 +4,7 @@ WITH RECURSIVE
 f(v) AS (VALUES(json(?1))),
 base AS (
     SELECT a.id,a.company,a.position,a.status,a.archived,a.reason,a.rating,a.company_rating,trim(a.source) AS source,trim(a.resume) AS resume, coalesce(nullif(a.applied_on,''),a.submitted_on) AS day,
+        CASE WHEN a.applied_on='' THEN (SELECT id FROM events WHERE application_id=a.id AND status='applied' ORDER BY id LIMIT 1) END AS submission_id,
         coalesce((SELECT snapshot FROM stage_versions WHERE application_id=a.id ORDER BY id DESC LIMIT 1),'[]') AS snapshot
     FROM applications a, f
     WHERE coalesce(nullif(a.applied_on,''),a.submitted_on) IS NOT NULL
@@ -35,15 +36,16 @@ events_in AS (
 ),
 flags AS (
     SELECT e.app,max(e.status IN ('offer','accepted','declined')) AS offered,
+        max(CASE WHEN e.status='invited' AND (CASE WHEN c.submission_id IS NULL THEN e.eday>=c.day ELSE e.id>c.submission_id END) THEN 1 ELSE 0 END) AS submitted_invited,
         max(e.status='invited') AS invited, max(e.status='interviewed') AS interviewed, max(e.status='accepted') AS accepted,
         min(CASE WHEN e.status='invited' THEN e.id END)<max(CASE WHEN e.status='interviewed' THEN e.id END) AS invite_interview,
         min(CASE WHEN e.status='interviewed' THEN e.id END)<max(CASE WHEN e.status IN ('offer','accepted','declined') THEN e.id END) AS interview_offer,
-        min(CASE WHEN e.eday>=c.day AND e.status IN ('invited','scheduled','interviewed','task','negotiation','offer','accepted','declined','rejected') THEN e.eday END) AS reply,
-        min(CASE WHEN e.eday>=c.day AND e.status IN ('offer','accepted','declined') THEN e.eday END) AS offer_day
+        min(CASE WHEN e.eday>=c.day AND (c.submission_id IS NULL OR e.id>c.submission_id) AND e.status IN ('invited','scheduled','interviewed','task','negotiation','offer','accepted','declined','rejected') THEN e.eday END) AS reply,
+        min(CASE WHEN e.eday>=c.day AND (c.submission_id IS NULL OR e.id>c.submission_id) AND e.status IN ('offer','accepted','declined') THEN e.eday END) AS offer_day
     FROM events_in e JOIN cohort c ON c.id=e.app GROUP BY e.app
 ),
 facts AS (
-    SELECT c.id,c.company,c.position,c.day,c.source,c.resume,coalesce(h.invited,0) AS invited,
+    SELECT c.id,c.company,c.position,c.day,c.source,c.resume,coalesce(h.submitted_invited,0) AS submitted_invited,coalesce(h.invited,0) AS invited,
         coalesce(h.interviewed,0) AS interviewed,coalesce(h.accepted,0) AS accepted,
         coalesce(h.invite_interview,0) AS invite_interview,coalesce(h.interview_offer,0) AS interview_offer,coalesce(h.offered,0) AS offered,
         cast(julianday(h.reply)-julianday(c.day) AS integer) AS wait,
@@ -90,7 +92,7 @@ reasons AS (
     UNION SELECT app,reason,'stage' FROM st WHERE state='failed' AND reason!=''
 ),
 lines(app,idx,line,rest) AS (
-    SELECT app,idx,'',questions||char(10) FROM st WHERE questions!=''
+    SELECT app,idx,'',questions||char(10) FROM st WHERE questions!='' AND kind='interview' AND decided
     UNION ALL SELECT app,idx,trim(substr(rest,1,instr(rest,char(10))-1),char(13)||char(9)||' '),substr(rest,instr(rest,char(10))+1)
     FROM lines WHERE rest!=''
 ),

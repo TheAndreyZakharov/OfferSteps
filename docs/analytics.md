@@ -13,7 +13,13 @@ completed interview status. Custom stage names do not classify an event.
 The overall rate divides a milestone count by the number of submitted cards.
 The adjacent rate uses the previous milestone count as its denominator. The
 numerator counts cards reaching the next milestone after the previous one
-in recorded status history. Accepting an offer counts as both receiving and
+in recorded status history. For the first transition, an explicit submission date has day precision:
+only same-day or later invitations qualify. Without that override, an
+invitation must follow the first submission event in recorded order when
+that event is available; an undated event cannot be inferred. A prior
+invitation may still count as a recorded milestone, but not as forward
+conversion. Response/offer delays likewise exclude pre-submission records.
+Accepting an offer counts as both receiving and
 accepting it. An undefined rate is shown as a dash. A card can skip steps,
 so later milestone totals can exceed earlier totals.
 
@@ -84,7 +90,9 @@ can overlap. Comparisons are descriptive, not evidence of a causal effect.
 - Reasons distinguish recorded employer/candidate outcomes from failed
   stages. Each application counts once per reason and category. Questions
   are compared one nonblank line at a time, case-insensitively, once per
-  stage. Text stays local. Repeated questions can correspond to fewer
+  completed stage explicitly marked as an interview. Questions prepared for
+  future stages or recorded on assignments are not counted. Text stays
+  local. Repeated questions can correspond to fewer
   distinct applications in the drill-down.
 - The response histogram, monthly trend, flow, outcome ring, calendar heatmap,
   score scatterplot, ranked bars and stage tables open their contributing
