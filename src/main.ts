@@ -61,7 +61,7 @@ let archived=false, offset=0, request=0
 let current:number|null=null
 function edit(item:Item={id:null,company:'',position:'',status:'saved',notes:''}){
   current=item.id
-  el('h2').textContent=current?'Карточка вакансии':'Новая вакансия'
+  el('dialog h2').textContent=current?'Карточка вакансии':'Новая вакансия'
   company.value=item.company
   position.value=item.position
   notes.value=item.notes
