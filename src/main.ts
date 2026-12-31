@@ -1,9 +1,125 @@
 import { invoke } from '@tauri-apps/api/core'
+import logo from '../assets/offersteps.svg'
 import './style.css'
 
-const status = document.querySelector('#status')!
-invoke<number>('count_applications').then(count => {
-  status.textContent = 'Вакансии · ' + count
-}).catch(() => {
-  status.textContent = 'Не удалось открыть локальную базу данных'
-})
+type Item = { id:number|null, company:string, position:string, status:string, notes:string }
+const stages:Record<string,string> = {
+  saved:'Сохранена', applied:'Отклик отправлен', review:'На рассмотрении',
+  invited:'Приглашение', scheduled:'Интервью назначено', interviewed:'Интервью пройдено',
+  waiting:'Ожидание ответа', task:'Тестовое задание', negotiation:'Переговоры',
+  offer:'Получен оффер', accepted:'Оффер принят', declined:'Оффер отклонён',
+  rejected:'Отказ работодателя', withdrawn:'Отказ кандидата', silent:'Нет ответа',
+  closed:'Закрыта', archived:'В архиве'
+}
+document.body.innerHTML = `
+<aside><strong><img src="${logo}" width="32" alt="">OfferSteps</strong>
+<nav><button id="active">Вакансии</button><button id="archive">Архив</button></nav>
+<small>● &nbsp; Данные на устройстве</small></aside>
+<main>
+<header><h1></h1><button class="primary" id="add">＋ Вакансия</button></header>
+<section></section>
+<footer><button id="prev">← Назад</button><span></span><button id="next">Далее →</button></footer>
+</main>
+<dialog><form>
+<header><h2></h2><button type="button" id="cancel" aria-label="Закрыть">✕</button></header>
+<label>Компания<input id="company" required autofocus pattern=".*\\S.*"></label>
+<label>Должность<input id="position" required pattern=".*\\S.*"></label>
+<label>Статус<select id="status"></select></label>
+<label>Заметки<textarea id="notes" rows="4"></textarea></label>
+<details><summary>История статусов</summary><ol></ol></details>
+<footer><button type="button" id="delete">Удалить</button><button class="primary">Сохранить</button></footer>
+</form></dialog>`
+const el = <T extends HTMLElement = HTMLElement>(selector:string) => document.querySelector<T>(selector)!
+const button = (id:string) => el<HTMLButtonElement>('#'+id)
+const modal = el<HTMLDialogElement>('dialog')
+const status = el<HTMLSelectElement>('#status')
+const company = el<HTMLInputElement>('#company')
+const position = el<HTMLInputElement>('#position')
+const notes = el<HTMLTextAreaElement>('#notes')
+for(const [key,value] of Object.entries(stages)) status.add(new Option(value,key))
+let archived=false, offset=0, request=0
+let current:number|null=null
+function edit(item:Item={id:null,company:'',position:'',status:'saved',notes:''}){
+  current=item.id
+  el('h2').textContent=current?'Карточка вакансии':'Новая вакансия'
+  company.value=item.company
+  position.value=item.position
+  notes.value=item.notes
+  status.value=item.status
+  button('delete').hidden=!current
+  el('details').hidden=!current
+  el<HTMLDetailsElement>('details').open=false
+  el('ol').replaceChildren()
+  if(current) invoke<[number,string][]>('history',{id:current}).then(rows=>{
+    if(current!==item.id)return
+    el('ol').replaceChildren(...rows.map(([time,key])=>{
+      const li=document.createElement('li')
+      li.textContent=new Date(time*1000).toLocaleString('ru')+' · '+stages[key]
+      return li
+    }))
+  }).catch(()=>el('ol').textContent='Ошибка загрузки истории')
+  modal.showModal()
+}
+async function load(){
+  const seq=++request
+  el('h1').textContent=archived?'Архив':'Вакансии'
+  button('active').ariaPressed=String(!archived)
+  button('archive').ariaPressed=String(archived)
+  const panel=el('section')
+  try{
+    const rows=await invoke<Item[]>('list',{offset,archived})
+    if(seq!==request)return
+    if(!rows.length && offset){offset-=100;void load();return}
+    el('main footer').hidden=!offset && rows.length<100
+    el('main footer span').textContent=String(offset/100+1)
+    button('prev').disabled=!offset
+    button('next').disabled=rows.length<100
+    if(!rows.length){
+      panel.innerHTML=archived?'<article>Архив пуст</article>':'<article><h2>Добавьте первую вакансию</h2>Для начала достаточно компании и должности.<p><button>Добавить вакансию</button></p></article>'
+      if(!archived) el('article button').onclick=()=>edit()
+      return
+    }
+    panel.innerHTML='<table><thead><tr><th>Компания</th><th>Должность</th><th>Статус</th></tr></thead><tbody></tbody></table>'
+    const body=el<HTMLTableSectionElement>('tbody')
+    for(const item of rows){
+      const row=body.insertRow()
+      const link=document.createElement('button')
+      link.textContent=item.company
+      row.insertCell().append(link)
+      row.insertCell().textContent=item.position
+      const badge=document.createElement('span')
+      badge.textContent=stages[item.status]
+      badge.className=item.status
+      row.insertCell().append(badge)
+      row.onclick=()=>edit(item)
+    }
+  }catch{panel.textContent='Не удалось загрузить вакансии. Откройте приложение OfferSteps.'}
+}
+button('active').onclick=()=>{archived=false;offset=0;void load()}
+button('archive').onclick=()=>{archived=true;offset=0;void load()}
+button('prev').onclick=()=>{offset-=100;void load()}
+button('next').onclick=()=>{offset+=100;void load()}
+button('add').onclick=()=>edit()
+button('cancel').onclick=()=>modal.close()
+let pending=false
+async function update(deleting:boolean){
+  if(pending)return
+  pending=true
+  try{
+    if(deleting)await invoke('remove',{id:current})
+    else{
+      await invoke('save',{item:{id:current,company:company.value,position:position.value,status:status.value,notes:notes.value}})
+      if(!current || archived!==(status.value==='archived'))offset=0
+      archived=status.value==='archived'
+    }
+    modal.close()
+    await load()
+  }catch{alert('Не удалось записать изменения. Попробуйте ещё раз.')}
+  finally{pending=false}
+}
+button('delete').onclick=()=>{if(confirm('Удалить вакансию вместе с историей?')) void update(true)}
+el('form').onsubmit=e=>{e.preventDefault();void update(false)}
+window.onkeydown=e=>{
+  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='n'&&!modal.open){e.preventDefault();edit()}
+}
+void load()
