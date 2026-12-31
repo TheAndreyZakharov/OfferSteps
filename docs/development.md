@@ -48,3 +48,7 @@ IPC, production disk access patterns and WebView startup.
 
 See [Packaging OfferSteps](packaging.md) for the ad hoc macOS app and DMG,
 Windows and Linux packaging, and the manual artifact workflow.
+
+For safe native smoke tests and measured query timings, follow the
+[isolated macOS QA procedure](native-qa.md) rather than opening the normal
+application with fixtures.
