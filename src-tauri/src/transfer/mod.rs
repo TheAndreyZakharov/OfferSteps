@@ -3,6 +3,7 @@ mod archive;
 mod sheets;
 #[cfg(test)]
 mod tests;
+mod workbook;
 use crate::Database;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -18,7 +19,8 @@ use std::{
 };
 use tauri::{AppHandle, Manager, WebviewWindow};
 
-// Limits apply both when reading and writing, so every successful export can be read back.
+// Importable formats use symmetric limits. Complete workbooks are export-only and have
+// their own expanded-size ceiling.
 const BYTES: usize = 32 * 1024 * 1024;
 const ROWS: usize = 10_000;
 const RECORDS: usize = 180_000;
@@ -34,13 +36,14 @@ pub enum Format {
     Json,
     Csv,
     Xlsx,
+    Workbook,
 }
 impl Format {
     fn ext(self) -> &'static str {
         match self {
             Self::Json => "json",
             Self::Csv => "csv",
-            Self::Xlsx => "xlsx",
+            Self::Xlsx | Self::Workbook => "xlsx",
         }
     }
 }
@@ -153,7 +156,20 @@ fn read_file(path: &Path) -> R<(Format, Import)> {
     };
     Ok((fmt, data))
 }
+fn capture(db: &Connection) -> R<(archive::Archive, Counts)> {
+    let read = db.unchecked_transaction().map_err(|_| DB)?;
+    let result = archive::Archive::from_db(&read)?;
+    read.commit().map_err(|_| DB)?;
+    Ok(result)
+}
 fn encode(db: &Connection, format: Format, scope: Scope) -> R<(Vec<u8>, Counts)> {
+    if format == Format::Workbook {
+        if scope != Scope::All {
+            return Err("scope");
+        }
+        let (archive, counts) = capture(db)?;
+        return Ok((workbook::export(&archive, &counts)?, counts));
+    }
     let read = db.unchecked_transaction().map_err(|_| DB)?;
     let result = match format {
         Format::Json if scope != Scope::All => Err("scope"),
@@ -182,7 +198,7 @@ impl Write for Bounded<'_> {
     }
 }
 fn save_file(path: &Path, fmt: Format, bytes: &[u8]) -> R<()> {
-    if extension(path)? != fmt {
+    if extension(path)?.ext() != fmt.ext() {
         return Err("extension");
     }
     if bytes.len() > BYTES {
@@ -214,7 +230,11 @@ async fn choose(window: WebviewWindow, save: Option<Format>) -> R<Option<std::pa
                 Box::pin(
                     panel
                         .add_filter(ext.to_uppercase(), &[ext])
-                        .set_file_name(format!("OfferSteps.{ext}"))
+                        .set_file_name(if f == Format::Workbook {
+                            "OfferSteps-complete.xlsx".to_owned()
+                        } else {
+                            format!("OfferSteps.{ext}")
+                        })
                         .save_file(),
                 )
             } else {
@@ -245,7 +265,18 @@ pub async fn export_data(
     };
     tauri::async_runtime::spawn_blocking(move || -> R<_> {
         let state = app.state::<Database>();
-        let (bytes, counts) = {
+        let (bytes, counts) = if format == Format::Workbook {
+            if scope != Scope::All {
+                return Err("scope");
+            }
+            // Copy a consistent read transaction, then release the application's connection
+            // before building the potentially large spreadsheet and writing its ZIP container.
+            let (archive, counts) = {
+                let db = state.lock().map_err(|_| DB)?;
+                capture(&db)?
+            };
+            (workbook::export(&archive, &counts)?, counts)
+        } else {
             let db = state.lock().map_err(|_| DB)?;
             encode(&db, format, scope)?
         };

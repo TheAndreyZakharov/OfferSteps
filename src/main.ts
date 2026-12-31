@@ -274,7 +274,7 @@ button('dashboard').onclick=async()=>{
 }
 button('backups').onclick=()=>{
   showPage('backups',t("Данные"))
-  el('section').replaceChildren(backups(),transfer())
+  el('section').replaceChildren(transfer(),backups())
 }
 function goToExport(){
   button('backups').click()

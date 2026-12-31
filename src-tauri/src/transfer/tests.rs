@@ -260,3 +260,175 @@ fn csv_quotes_remain_reversible_for_apostrophes_formulas_and_multiline_notes() {
         .unwrap();
     assert_eq!(saved, notes);
 }
+
+fn complete_fixture() -> Connection {
+    let source = db();
+    seed(&source);
+    source.execute_batch(r#"
+      INSERT INTO applications(id,company,position,notes,status,tags,created_at) VALUES(1000000000000017,'=Synthetic','Lead','@literal','Reference check','Blue, Red',1735689600);
+      INSERT INTO company_profiles VALUES('Profile only','+Private preparation',3);
+      INSERT INTO events(id,application_id,status,created_at) VALUES(1000000000000017,1000000000000017,'Reference check',1735689600);
+      INSERT INTO stage_versions(id,application_id,snapshot,created_at) VALUES
+        (10,8,'[{"key":"technical","name":"Technical interview","kind":"interview","state":"passed","scheduled":"2026-12-31T10:30","minutes":45,"participants":"Panel","questions":"=questions","answers":"-answers","feedback":"Feedback","feedback_at":"2026-12-31T15:20","interview_rating":4,"rating":5,"preparation":3,"notes":"Notes","result":"Passed","reason":"","recommendations":"Practice"},{"key":"final","name":"Final round","state":"pending"}]',1735689600),
+        (11,12,'[]',1735689601);
+      UPDATE offers SET salary=123456,currency='GBP',basis='gross',responsibilities='@literal formula trigger' WHERE application_id=8;
+      INSERT INTO reminders(application_id,title,due,repeat_days,done,notified) VALUES(8,'=Manual reminder','2099-10-31T09:00',1,1,1);
+    "#).unwrap();
+    source
+}
+#[test]
+fn complete_workbook_includes_all_business_entities_and_ordered_stage_history() {
+    use calamine::{Data, Reader, Xlsx};
+    use std::io::Cursor;
+    let source = complete_fixture();
+    let (archive, expected) = capture(&source).unwrap();
+    let (xlsx, counts) = encode(&source, Format::Workbook, Scope::All).unwrap();
+    assert_eq!(counts, expected);
+    assert_eq!(counts.applications, 3);
+    assert_eq!(
+        encode(&source, Format::Workbook, Scope::Archived).err(),
+        Some("scope")
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("complete.xlsx");
+    save_file(&path, Format::Workbook, &xlsx).unwrap();
+    assert_eq!(read_file(&path).err(), Some("sheets"));
+    let mut book = Xlsx::new(Cursor::new(xlsx)).unwrap();
+    assert_eq!(
+        book.sheet_names(),
+        [
+            "Read me",
+            "Applications",
+            "Companies",
+            "Status history",
+            "Stage revisions",
+            "Stages",
+            "Offers",
+            "Reminders",
+            "Statuses"
+        ]
+    );
+    for name in book.sheet_names() {
+        assert!(book.worksheet_formula(&name).unwrap().is_empty());
+    }
+    let apps = book.worksheet_range("Applications").unwrap();
+    assert_eq!(apps.height(), 4);
+    let get = |name: &str| {
+        apps.rows()
+            .next()
+            .unwrap()
+            .iter()
+            .position(|d| *d == Data::String(name.into()))
+            .unwrap()
+    };
+    for name in &archive.tables["applications"].columns {
+        assert!(
+            apps.rows()
+                .next()
+                .unwrap()
+                .contains(&Data::String(name.clone())),
+            "missing {name}"
+        );
+    }
+    assert_eq!(
+        apps[(3, get("id"))],
+        Data::String("1000000000000017".into())
+    );
+    assert_eq!(apps[(3, get("company"))], Data::String("=Synthetic".into()));
+    assert_eq!(apps[(3, get("notes"))], Data::String("@literal".into()));
+    assert_eq!(apps[(3, get("tags"))], Data::String("Blue, Red".into()));
+    let Data::DateTime(dt) = apps[(3, get("created_at_utc"))] else {
+        panic!("expected UTC datetime")
+    };
+    assert_eq!(dt.to_ymd_hms_milli(), (2025, 1, 1, 0, 0, 0, 0));
+    let companies = book.worksheet_range("Companies").unwrap();
+    assert_eq!(companies.height(), 5);
+    assert!(companies
+        .rows()
+        .any(|r| r.contains(&Data::String("+Private preparation".into()))));
+    for (table_name, sheet) in [
+        ("events", "Status history"),
+        ("offers", "Offers"),
+        ("reminders", "Reminders"),
+        ("stage_versions", "Stage revisions"),
+    ] {
+        let data = book.worksheet_range(sheet).unwrap();
+        assert_eq!(
+            data.height(),
+            archive.tables[table_name].rows.len() + 1,
+            "{sheet}"
+        );
+        if table_name != "stage_versions" {
+            for name in &archive.tables[table_name].columns {
+                assert!(
+                    data.rows()
+                        .next()
+                        .unwrap()
+                        .contains(&Data::String(name.clone())),
+                    "{sheet}.{name}"
+                );
+            }
+        }
+    }
+    let revisions = book.worksheet_range("Stage revisions").unwrap();
+    assert!(revisions
+        .rows()
+        .any(|r| r[0] == Data::Float(11.) && r[4] == Data::Float(1.) && r[7] == Data::Float(0.)));
+    let stages = book.worksheet_range("Stages").unwrap();
+    assert_eq!(stages.height(), 5);
+    let current: Vec<_> = stages
+        .rows()
+        .skip(1)
+        .filter(|r| r[4] == Data::Float(1.))
+        .collect();
+    assert_eq!(current.len(), 2);
+    assert_eq!(current[0][7], Data::Float(1.));
+    assert_eq!(current[1][7], Data::Float(2.));
+    assert!(current[0].contains(&Data::String("=questions".into())));
+    assert!(current[0].contains(&Data::String("-answers".into())));
+    assert!(current[0].contains(&Data::String("2026-12-31T15:20".into())));
+    assert!(current[0].contains(&Data::String("Practice".into())));
+    let statuses = book.worksheet_range("Statuses").unwrap();
+    assert!(statuses.rows().any(|r| r
+        == [
+            Data::String("Reference check".into()),
+            Data::String("custom".into())
+        ]));
+}
+#[test]
+fn complete_workbook_is_useful_empty_and_refuses_nonrepresentable_text() {
+    use calamine::{Reader, Xlsx};
+    use std::io::Cursor;
+    let source = db();
+    let (bytes, counts) = encode(&source, Format::Workbook, Scope::All).unwrap();
+    assert_eq!(counts.applications, 0);
+    let mut sheet = Xlsx::new(Cursor::new(bytes)).unwrap();
+    assert_eq!(sheet.sheet_names().len(), 9);
+    assert_eq!(sheet.worksheet_range("Stages").unwrap().height(), 1);
+    source
+        .execute(
+            "INSERT INTO applications(company,position,notes) VALUES('Example','Lead',?)",
+            ["😀".repeat(16384)],
+        )
+        .unwrap();
+    assert_eq!(
+        encode(&source, Format::Workbook, Scope::All).err(),
+        Some("cell")
+    );
+    assert!(encode(&source, Format::Json, Scope::All).is_ok());
+}
+/// Run explicitly from an already-built test binary to inspect ZIP/XML independently.
+#[test]
+#[ignore = "optional synthetic workbook artifacts in ignored target directory"]
+fn write_synthetic_exchange_fixtures() {
+    let source = complete_fixture();
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/transfer-qa");
+    fs::create_dir_all(&dir).unwrap();
+    for (name, fmt) in [
+        ("complete.xlsx", Format::Workbook),
+        ("complete.json", Format::Json),
+    ] {
+        let (bytes, _) = encode(&source, fmt, Scope::All).unwrap();
+        save_file(&dir.join(name), fmt, &bytes).unwrap();
+    }
+}

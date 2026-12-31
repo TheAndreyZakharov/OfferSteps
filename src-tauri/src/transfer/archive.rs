@@ -24,19 +24,19 @@ pub(super) struct Archive {
     version: u32,
     schema: u32,
     #[serde(deserialize_with = "read_tables")]
-    tables: BTreeMap<String, Table>,
+    pub(super) tables: BTreeMap<String, Table>,
 }
 #[derive(Serialize, Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
-struct Table {
+pub(super) struct Table {
     #[serde(deserialize_with = "read_columns")]
-    columns: Vec<String>,
+    pub(super) columns: Vec<String>,
     #[serde(deserialize_with = "read_rows")]
-    rows: Vec<Vec<Scalar>>,
+    pub(super) rows: Vec<Vec<Scalar>>,
 }
 #[derive(Serialize, Debug)]
 #[serde(untagged)]
-enum Scalar {
+pub(super) enum Scalar {
     Int(i64),
     Text(String),
     Null,

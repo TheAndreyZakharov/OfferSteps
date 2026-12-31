@@ -182,14 +182,14 @@ pub(super) fn read(buf: &[u8], format: Format) -> R<Vec<Card>> {
     }
     Ok(cards)
 }
-fn check_workbook_size(buf: &[u8]) -> R<()> {
+pub(super) fn check_workbook_size(buf: &[u8], expanded_limit: usize) -> R<()> {
     // Check each member's actual size before handing the workbook to its parser. No entries are extracted.
     {
         let mut zip = zip::ZipArchive::new(Cursor::new(buf)).map_err(|_| INVALID)?;
         if zip.len() > 256 {
             return Err(LIMIT);
         }
-        let mut left = BYTES as u64;
+        let mut left = expanded_limit as u64;
         for i in 0..zip.len() {
             let file = zip.by_index(i).map_err(|_| INVALID)?;
             let size = file.size();
@@ -215,7 +215,7 @@ fn check_workbook_size(buf: &[u8]) -> R<()> {
     Ok(())
 }
 fn xlsx(buf: &[u8]) -> R<Vec<Card>> {
-    check_workbook_size(buf)?;
+    check_workbook_size(buf, BYTES)?;
     let mut book = Xlsx::new(Cursor::new(buf)).map_err(|_| INVALID)?;
     let names = book.sheet_names();
     if names.len() != 1 {
@@ -371,7 +371,7 @@ pub(super) fn export(db: &Connection, format: Format, scope: Scope) -> R<(Vec<u8
             .autofilter(0, 0, total as u32, HEAD.len() as u16 - 1)
             .map_err(|_| IO)?;
         let bytes = book.save_to_buffer().map_err(|_| IO)?;
-        check_workbook_size(&bytes)?;
+        check_workbook_size(&bytes, BYTES)?;
         bytes
     };
     if bytes.len() > BYTES {
