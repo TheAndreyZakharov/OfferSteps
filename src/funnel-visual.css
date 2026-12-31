@@ -1,0 +1,35 @@
+.funnel-visual,.pipeline-map{margin:18px 0;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+.funnel-visual h3,.pipeline-map h3{margin:0;font-size:17px;color:var(--ink)}.funnel-visual>p,.pipeline-map>p{margin:6px 0 12px;line-height:1.5}
+.funnel-shape{display:grid;gap:3px;max-width:940px;margin:14px auto}
+.funnel-tier{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(130px,1fr);align-items:stretch;gap:12px;padding:0;min-height:44px;width:100%;background:none;text-align:left;border:0}
+.funnel-tier-track{display:grid;align-items:stretch;justify-items:center;min-width:0}
+.funnel-tier-track>i{display:block;background:var(--accent);border-radius:1px;clip-path:polygon(0 0,100% 0,calc(100% - var(--inset)) 100%,var(--inset) 100%);opacity:.82}
+.funnel-tier:nth-child(even) .funnel-tier-track>i{opacity:.65}
+.funnel-tier-label{display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:2px 9px;align-content:center;padding:5px 4px;font-size:12px;white-space:normal;overflow-wrap:anywhere}
+.funnel-tier-label small{grid-column:2;text-align:right;color:var(--muted);font-variant-numeric:tabular-nums;margin:0}
+.funnel-tier-label b{font-size:15px;font-variant-numeric:tabular-nums;color:var(--ink)}
+.funnel-tier[aria-disabled=true]{cursor:default;color:var(--muted)}
+.funnel-tier[aria-pressed=true],.funnel-tier:hover:not([aria-disabled=true]){background:var(--tint);outline:1px solid var(--line)}
+.funnel-tier[aria-pressed=true] i,.funnel-tier:hover:not([aria-disabled=true]) i{opacity:1}
+.pipeline-summary{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:8px;background:var(--soft);color:var(--muted);font-size:12px}
+.pipeline-summary>b{font-size:24px;color:var(--ink);font-variant-numeric:tabular-nums}
+.pipeline-phases{display:grid;gap:10px}
+.pipeline-phase{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(155px,100%),1fr));gap:7px;border-top:1px solid var(--line);padding:8px 0}
+.pipeline-phase-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;grid-column:1/-1;color:var(--ink)}
+.pipeline-phase-heading h4{margin:0;font-size:14px;font-weight:600}.pipeline-phase-heading b{font-variant-numeric:tabular-nums}
+.pipeline-phase>small{grid-column:1/-1;margin:0}
+.pipeline-state{--dot:var(--muted);min-width:0;display:grid;align-content:start;gap:6px;text-align:left;background:var(--soft);font-size:11px;padding:8px;white-space:normal;overflow-wrap:anywhere;border:1px solid transparent;color:var(--ink)}
+.pipeline-state[data-bucket=active]{--dot:var(--accent)}
+.pipeline-state[data-bucket=stale]{--dot:light-dark(#b67d32,#dbac64)}
+.pipeline-state[data-bucket=overdue]{--dot:light-dark(#aa564d,#df8b81)}
+.pipeline-state[data-bucket=accepted]{--dot:light-dark(#4d8a73,#89c4ab)}
+.pipeline-state[data-bucket=rejected]{--dot:light-dark(#935f5f,#c58b8b)}
+.pipeline-state[data-bucket=scheduled]{--dot:light-dark(#70809c,#a5b3d0)}
+.pipeline-state[data-bucket=silent]{--dot:light-dark(#898e85,#a7afa3)}
+.pipeline-state-heading{display:flex;align-items:baseline;justify-content:space-between;gap:6px}.pipeline-state-heading b{font-size:14px;font-variant-numeric:tabular-nums;flex-shrink:0}
+.pipeline-state[aria-pressed=true],.pipeline-state:hover{border-color:var(--accent);background:var(--tint)}
+.pipeline-dots{display:flex;align-items:center;gap:3px;flex-wrap:wrap;min-height:10px}
+.pipeline-dots i{display:block;border-radius:50%;width:8px;height:8px;flex:0 0 8px;border:1px solid var(--dot);background:linear-gradient(to right,var(--dot) var(--part),transparent var(--part))}
+.pipeline-members{margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
+.pipeline-members h4{margin:0}.pipeline-members .members>button{margin:3px 0}.pipeline-members small{display:block;margin:2px 0 0;line-height:1.45;white-space:normal}
+@media(max-width:720px){.funnel-tier{grid-template-columns:minmax(0,1fr) minmax(110px,1fr);gap:6px}.funnel-visual,.pipeline-map{padding:11px}.funnel-tier-label{padding-inline:1px}.pipeline-phase{grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr))}}

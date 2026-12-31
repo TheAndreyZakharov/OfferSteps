@@ -1,0 +1,1 @@
+.chart-tooltip{position:fixed;z-index:1000;pointer-events:none;max-width:min(340px,calc(100vw - 16px));padding:9px 12px;background:var(--bg);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 24px #0003;color:var(--ink);font:12px/1.5 system-ui;white-space:pre-line;overflow-wrap:anywhere;text-align:left;font-variant-numeric:tabular-nums}

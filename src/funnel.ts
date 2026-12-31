@@ -1,12 +1,15 @@
 import { t, language } from './locale'
 import { invoke } from '@tauri-apps/api/core'
+import { tr, number } from './insight-model'
+import { milestoneVisual, pipeline, memberSubtitle, type Progress, type Bucket } from './funnel-visual'
+import { chartTooltip } from './chart-tooltip'
 
 type Group = { name:string, count:number, offers:number, invited:number }
 type Report = {
   counts:number[], overlap:number[], sources:Group[], resumes:Group[], source_total:number, resume_total:number,
-  open:number, rejected:number, withdrawn:number, silent:number
+  open:number, rejected:number, withdrawn:number, silent:number, progress?:Progress
 }
-type Member = { id:number, company:string, position:string, applied:string }
+type Member = { id:number, company:string, position:string, applied:string, status?:string,last_activity?:string|null,planned_day?:string|null }
 const milestones=[t("Отклики"),t("Приглашения"),t("Интервью пройдены"),t("Офферы"),t("Офферы приняты")]
 const percent=(n:number,d:number)=>d?(n/d).toLocaleString(language,{style:'percent',maximumFractionDigits:1}):'—'
 
@@ -24,20 +27,26 @@ export function funnel(open:(id:number)=>Promise<void>){
     <div class="period"><label>${t("Дата отклика с")}<input type="date"></label><label>${t("по")}<input type="date"></label></div>
     <div class="chips"></div><div class="report" aria-live="polite"></div>`
   const [from,until]=root.querySelectorAll('input')
+  const attentionLabel=element('label',tr('Сигнал без обновлений','Flag no updates after'))
+  const attention=element('select')
+  for(const days of [7,14,30,60])attention.add(new Option(days+' '+tr('дн.','days'),String(days)))
+  attention.value='14';attentionLabel.append(attention)
+  root.querySelector('.period')!.append(attentionLabel)
   const panel=root.querySelector<HTMLElement>('.report')!
   const chips=root.querySelector<HTMLElement>('.chips')!
   let source:string|null=null,resume:string|null=null,revision=0,queuedStep:number|null=null
-  const filter=()=>({from:from.value,until:until.value,source,resume})
+  const filter=()=>({from:from.value,until:until.value,source,resume,attentionDays:Number(attention.value)})
   const choose=(key:'source'|'resume',name:string|null)=>{
     queuedStep=null
     if(key==='source')source=name
     else resume=name
     void refresh()
   }
-  from.onchange=until.onchange=()=>{queuedStep=null;void refresh()}
+  from.onchange=until.onchange=attention.onchange=()=>{queuedStep=null;void refresh()}
   root.querySelector('button')!.onclick=()=>{
     queuedStep=null
     from.value=until.value=''
+    attention.value='14'
     source=resume=null
     void refresh()
   }
@@ -105,14 +114,19 @@ export function funnel(open:(id:number)=>Promise<void>){
       return
     }
     panel.replaceChildren()
+    const buttons:HTMLButtonElement[]=[]
+    const chart=milestoneVisual(milestones,counts,overlap,i=>buttons[i]?.click())
+    panel.append(chart.root)
     const head=element('div')
     head.className='step'
     for(const label of [t("Этап"),t("Всего"),t("От откликов"),t("От пред.")])head.append(element('span',label))
     panel.append(head)
     const members=element('div')
     members.className='members'
+    members.id='funnel-historical-members'
+    members.setAttribute('role','region')
+    members.ariaLabel=tr('Вакансии выбранного этапа','Applications for selected milestone')
     let selection=0
-    const buttons:HTMLButtonElement[]=[]
     milestones.forEach((label,step)=>{
       const row=element('button')
       buttons.push(row)
@@ -121,13 +135,19 @@ export function funnel(open:(id:number)=>Promise<void>){
       bar.style.setProperty('--share',100*counts[step]/counts[0]+'%')
       row.append(bar,element('b',String(counts[step])),element('span',percent(counts[step],counts[0])),
         element('span',step?percent(overlap[step-1],counts[step-1]):'—'))
+      row.ariaPressed='false'
+      row.setAttribute('aria-controls',members.id)
       row.disabled=!counts[step]
+      chartTooltip(row,label+' · '+number(counts[step])+' / '+number(counts[0])+' ('+percent(counts[step],counts[0])+')')
       row.onclick=()=>{
         const active=row.ariaPressed!=='true'
         buttons.forEach(btn=>btn.ariaPressed=String(active&&row===btn))
+        chart.select(active?step:null)
         members.replaceChildren()
         const token=++selection
         if(!active)return
+        const selectedTitle=element('h4',label+' · '+number(counts[step]))
+        selectedTitle.tabIndex=-1
         const more=element('button',t("Показать ещё"))
         let offset=0
         const fetch=async()=>{
@@ -148,13 +168,61 @@ export function funnel(open:(id:number)=>Promise<void>){
           finally{more.disabled=false}
         }
         more.onclick=()=>void fetch()
-        members.append(more)
+        members.append(selectedTitle,more)
+        selectedTitle.focus()
         void fetch()
       }
       panel.append(row)
     })
     panel.append(members)
     panel.append(element('p',t("Включены архивные вакансии с датой отклика или статусом отправки в истории. Последний столбец показывает долю вакансий с предыдущего этапа, дошедших до этого. Пропущенные этапы не засчитываются.")))
+    if(data.progress){
+      const snapshot=data.progress,cohort=filter(),detail=element('div')
+      detail.className='pipeline-members';detail.hidden=true;detail.id='funnel-progress-members'
+      let currentButton:HTMLButtonElement|null=null,token=0
+      const map=pipeline(snapshot,counts[0],(phase,bucket:Bucket,count,title,button)=>{
+        const active=button!==currentButton
+        currentButton?.setAttribute('aria-pressed','false')
+        currentButton=active?button:null
+        detail.replaceChildren()
+        const request=++token
+        detail.hidden=!active
+        if(!active)return
+        button.ariaPressed='true'
+        const header=element('h4',title+' · '+number(count)),list=element('div'),notice=element('p')
+        header.tabIndex=-1
+        const close=element('button',tr('Закрыть список','Close list'))
+        close.onclick=()=>{token++;button.ariaPressed='false';currentButton=null;detail.hidden=true;detail.replaceChildren();button.focus()}
+        detail.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();close.click()}}
+        list.className='members';notice.setAttribute('role','status')
+        const more=element('button',t("Показать ещё"))
+        let offset=0
+        const fetch=async()=>{
+          more.disabled=true;notice.textContent=t("Загрузка…")
+          try{
+            const entries=await invoke<Member[]>('funnel_members',{filter:cohort,step:phase,bucket,asOf:snapshot.as_of,offset})
+            if(seq!==revision||request!==token)return
+            for(const item of entries){
+              const record=element('button',item.company+' · '+item.position)
+              record.append(element('small',memberSubtitle({...item,last_activity:item.last_activity??undefined,planned_day:item.planned_day??undefined})))
+              record.onclick=()=>void open(item.id)
+              list.append(record)
+            }
+            offset+=entries.length
+            more.hidden=offset>=count||!entries.length
+            notice.textContent=tr('Показано: ','Shown: ')+number(offset)+' / '+number(count)
+            more.textContent=t("Показать ещё")
+          }catch{if(seq===revision&&request===token){notice.textContent=tr('Не удалось загрузить вакансии.','Applications could not be loaded.');more.textContent=t("Повторить загрузку")}}
+          finally{more.disabled=false}
+        }
+        more.onclick=()=>void fetch()
+        detail.append(header,close,list,notice,more)
+        detail.scrollIntoView({block:'nearest'});header.focus({preventScroll:true})
+        void fetch()
+      })
+      map.append(detail)
+      panel.append(map)
+    }
     const outcomes=element('div')
     outcomes.className='outcomes'
     for(const [label,count] of Object.entries({[t("В работе")]:data.open,[t("Отказы работодателя")]:data.rejected,[t("Мои отказы")]:data.withdrawn,[t("Без ответа")]:data.silent})){

@@ -1,4 +1,5 @@
 import "./dashboard.css"
+import { chartTooltip } from "./chart-tooltip"
 import { t, language } from './locale'
 import { invoke } from '@tauri-apps/api/core'
 
@@ -41,8 +42,8 @@ export async function dashboard(events:Record<string,string>,open:(id:number,ste
   for(const [date,count] of data.activity){
     const btn=document.createElement('button')
     const label=new Date(date+'T12:00').toLocaleDateString(language,{day:'numeric',month:'long'})
-    btn.title=label+' · '+count
-    btn.ariaLabel=btn.title
+    btn.ariaLabel=label+' · '+count
+    chartTooltip(btn,btn.ariaLabel)
     const bar=document.createElement('i')
     bar.style.height=(count*85/max+2)+'px'
     btn.append(String(count),bar,date.slice(-2))
@@ -95,6 +96,7 @@ export async function dashboard(events:Record<string,string>,open:(id:number,ste
       label.textContent=names[i];b.textContent=String(count)
       meter.setAttribute('aria-hidden','true');meter.style.setProperty('--fill',100*count/max+'%')
       row.disabled=!count;row.onclick=()=>day('',i)
+      chartTooltip(row,label.textContent+' · '+count)
       row.append(label,meter,b);funnel.append(row)
     }
     let group=root.querySelector('.dashboard-bottom')

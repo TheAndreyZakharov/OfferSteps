@@ -7,6 +7,7 @@ const browser=await engine.launch()
 try {
   for(const language of ['en','ru']){
     const page=await browser.newPage({viewport:{width:860,height:710},locale:language})
+    page.setDefaultTimeout(6500)
     const errors=[];page.on('pageerror',e=>errors.push(e.message))
     await page.route('https://offersteps.test/**',async route=>{
       const path=new URL(route.request().url()).pathname
@@ -40,8 +41,16 @@ try {
         if(command==='list')return {items:[],total:0}
         if(command==='funnel'){
           const names=args.filter.source?[args.filter.source]:Array.from({length:20},(_,i)=>'Source '+i)
-          return {counts:[21,0,0,0,0],overlap:[0,0,0,0],sources:names.map(name=>({name,count:1,invited:0,offers:0})),resumes:[],
+          const large=args.filter.attentionDays===60,rows=large?
+            [{phase:0,bucket:'stale',count:51},{phase:3,bucket:'overdue',count:1},{phase:5,bucket:'unmapped',count:9949}]:
+            [{phase:0,bucket:'active',count:4},{phase:0,bucket:'stale',count:3},{phase:1,bucket:'scheduled',count:2},{phase:2,bucket:'overdue',count:1},{phase:3,bucket:'active',count:1},{phase:3,bucket:'rejected',count:2},{phase:4,bucket:'accepted',count:1},{phase:5,bucket:'unmapped',count:7}]
+          return {counts:[large?10001:21,5,2,4,1],overlap:[5,2,1,1],
+            progress:{as_of:'2026-12-31',attention_days:args.filter.attentionDays,rows},sources:names.map(name=>({name,count:1,invited:0,offers:0})),resumes:[],
             source_total:args.filter.source?1:21,resume_total:0,open:21,rejected:0,withdrawn:0,silent:0}
+        }
+        if(command==='funnel_members'){
+          const count=args.bucket==='stale'?(args.filter.attentionDays===60?51:3):1
+          return Array.from({length:Math.min(50,count-args.offset)},(_,i)=>({id:i+args.offset+1,company:'Pipeline company '+(i+args.offset+1),position:'Engineer',applied:'2026-03-01',status:'applied',last_activity:'2026-03-01'}))
         }
         if(command==='funnel_groups'){
           if(window.__calls.filter(([c])=>c==='funnel_groups').length===1)throw new Error('synthetic group failure')
@@ -63,6 +72,48 @@ try {
     await page.locator('.funnel .chips').getByRole('button',{name:/Last source/}).waitFor()
     assert(await page.evaluate(()=>window.__calls.some(([cmd,a])=>cmd==='funnel_groups'&&a.offset===20&&a.dimension==='source')))
     await page.locator('.funnel header button').click()
+    // Historical bands can widen if the recorded history skipped an earlier
+    // milestone. The separate current map accounts for every submitted card.
+    const bands=page.locator('.funnel-tier'),map=page.locator('.pipeline-map')
+    await bands.nth(4).waitFor()
+    assert.equal(await bands.count(),5)
+    const width=async i=>(await bands.nth(i).locator('i').boundingBox()).width
+    assert(await width(3)>await width(2))
+    await bands.nth(3).hover()
+    await page.locator('.chart-tooltip').filter({hasText:/4 \/ 21/}).waitFor()
+    await bands.nth(3).click()
+    await page.locator('button.step').nth(3).filter({hasText:language==='ru'?'Офферы':'Offers'}).waitFor()
+    assert.equal(await bands.nth(3).getAttribute('aria-pressed'),'true')
+    await map.waitFor()
+    assert.equal(await map.locator('.pipeline-dots i').count(),21)
+    const states=map.locator('.pipeline-state-heading b')
+    const total=(await states.allTextContents()).reduce((sum,text)=>sum+Number(text.replaceAll(/\s/g,'')),0)
+    assert.equal(total,21)
+    const stale=map.locator('[data-bucket=stale]')
+    await page.emulateMedia({colorScheme:'dark'})
+    await stale.scrollIntoViewIfNeeded();await stale.hover()
+    await page.locator('.chart-tooltip').filter({hasText:/14/}).waitFor()
+    await stale.focus();await page.keyboard.press('Enter')
+    const members=map.locator('.pipeline-members')
+    await members.getByRole('button',{name:/Pipeline company 1/}).waitFor()
+    assert(await page.evaluate(()=>window.__calls.some(([c,a])=>c==='funnel_members'&&a.step===0&&a.bucket==='stale'&&a.asOf==='2026-12-31'&&a.filter.attentionDays===14)))
+    assert.equal(await page.evaluate(()=>document.activeElement?.tagName),'H4')
+    await page.keyboard.press('Escape');assert(await members.isHidden())
+    assert(await stale.evaluate(n=>n===document.activeElement))
+    await page.emulateMedia({colorScheme:'light'})
+    await page.locator('.period select').selectOption('60')
+    const large=map.locator('[data-bucket=stale]')
+    await large.locator('.pipeline-state-heading b').filter({hasText:'51'}).waitFor()
+    assert(await map.locator('.pipeline-dots i').count()<210)
+    assert.equal(await large.locator('.pipeline-dots i').first().evaluate(n=>n.style.getPropertyValue('--part')),'100%')
+    await large.click()
+    await members.getByRole('button',{name:/Pipeline company 50 /}).waitFor()
+    await members.locator(':scope>button').last().click()
+    await members.getByRole('button',{name:/Pipeline company 51 /}).waitFor()
+    assert(await page.evaluate(()=>window.__calls.some(([c,a])=>c==='funnel_members'&&a.bucket==='stale'&&a.offset===50&&a.filter.attentionDays===60)))
+    await page.locator('.funnel header button').click()
+    await map.locator('[data-bucket=stale] b').filter({hasText:'3'}).waitFor()
+
     const donut=root.locator('.ins-donut'),trend=root.locator('.ins-trend')
     await trend.waitFor()
     // All chart numbers are visible without hovering, and equal-valued points

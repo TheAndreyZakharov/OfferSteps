@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import { chartTooltip } from './chart-tooltip'
 import { calendar, compareOffers, flow, histogram, outcomes, scatter, section, timeline } from './insight-charts'
 import { btn, el, number, percent, tr, type Facet, type Filters, type Inspect, type Report, type Summary } from './insight-model'
 import './insights.css'
@@ -32,7 +33,7 @@ function ranking(title:string,caption:string,items:{name:string;value:number;fac
   for(const item of items){
     const b=btn('',()=>inspect(item.name,item.facet));b.className='ins-rank'
     const name=el('span',item.name);name.append(el('i'));name.style.setProperty('--size',item.value/max*100+'%')
-    b.append(name,el('strong',number(item.value)));box.append(b)
+    b.append(name,el('strong',number(item.value)));chartTooltip(b,item.name+' · '+number(item.value));box.append(b)
   }
   return box
 }
@@ -65,7 +66,7 @@ function overview(data:Report,filters:Filters,inspect:Inspect){
   const wrap=el('div'),cards=el('div');cards.className='ins-kpis'
   for(const item of mainKpis(data.summary)){
     const card=btn('',()=>inspect(item.name,{kind:item.kind}));card.disabled=item.val==='—'
-    card.append(el('span',item.name),el('strong',item.val),el('small',item.detail));cards.append(card)
+    card.append(el('span',item.name),el('strong',item.val),el('small',item.detail));chartTooltip(card,item.name+' · '+item.val+'\n'+item.detail);cards.append(card)
   }
   const steps=[['cohort',tr('Отклики','Submitted')],['invited',tr('Приглашения','Invited')],['interviewed',tr('Интервью пройдены','Interviewed')],['offers',tr('Офферы','Offers')],['accepted',tr('Принятые офферы','Accepted')]]
   const funnel=detailTable(tr('Воронка выборки','Filtered funnel'),tr('Каждая вакансия учитывается один раз на этапе. Пропущенные статусы не подразумеваются.','Each application counts once per milestone. Skipped statuses are not inferred.'),

@@ -1,4 +1,5 @@
 import { language } from './locale'
+import { chartTooltip } from './chart-tooltip'
 import { btn, dateName, el, number, percent, statusName, tr, type Facet, type Inspect, type Report, type Filters } from './insight-model'
 
 type Entry = { label:string; value:number; facet:Facet }
@@ -14,7 +15,7 @@ function plot(width:number,height:number,title:string){
   return svg
 }
 function clickMark(mark:SVGElement,label:string,run:()=>void){
-  const title=svgNode('title'); title.textContent=label; mark.append(title)
+  chartTooltip(mark,label)
   mark.setAttribute('role','button');mark.setAttribute('tabindex','0');mark.setAttribute('aria-label',label)
   mark.addEventListener('click',run)
   mark.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();run()}})
@@ -92,6 +93,7 @@ export function timeline(report:Report,inspect:Inspect){
         ...(coincident&&!k?{stroke:colors[k],'stroke-width':1.8,'pointer-events':'visibleStroke'}:{})})
       const label=dateName(m,true)+' · '+labels[k],facet={kind:k?'monthOffers':'month',key:m}
       if(val)clickMark(mark,label+' · '+number(val),()=>inspect(label,facet))
+      else chartTooltip(mark,label+' · 0')
       svg.append(mark);entries.push({label,value:val,facet})
     })
   }
@@ -136,7 +138,7 @@ export function outcomes(report:Report,inspect:Inspect){
     const label=outcomeName(kind),share=percent(count,total),facet={kind:'outcome',key:kind}
     clickMark(mark,label+' · '+number(count)+' · '+share,()=>inspect(label,facet));svg.append(mark)
     const row=btn('',()=>inspect(label,facet));row.dataset.outcome=kind
-    row.append(legendItem(label,color),el('strong',number(count)),el('span',share));key.append(row)
+    row.append(legendItem(label,color),el('strong',number(count)),el('span',share));chartTooltip(row,label+' · '+number(count)+' · '+share);key.append(row)
   }
   text(svg,80,61,number(total),'middle')
   text(svg,80,76,tr('Всего','Total'),'middle')
@@ -152,7 +154,8 @@ export function histogram(report:Report,inspect:Inspect){
   bins.forEach((b,i)=>{
     const val=map.get(b)||0,h=val/max*67,mark=svgNode('rect',{x:12+i*61,y:88-h,width:43,height:Math.max(1,h),rx:3,fill:val?'var(--accent)':'var(--line)'})
     const label=b+' '+tr('дн.','days'),facet={kind:'bucket',key:b}
-    if(val){clickMark(mark,label+' · '+val,()=>inspect(label,facet)); entries.push({label,value:val,facet})}
+    if(val){clickMark(mark,label+' · '+number(val),()=>inspect(label,facet)); entries.push({label,value:val,facet})}
+    else chartTooltip(mark,label+' · 0')
     svg.append(mark);text(svg,33+i*61,109,b.replaceAll('-','–'),'middle');text(svg,33+i*61,80-h,number(val),'middle')
   })
   box.append(withTable(svg,entries,inspect));return box
@@ -183,7 +186,7 @@ export function calendar(report:Report,filters:Filters,inspect:Inspect){
     const cell=n?btn('',()=>inspect(label,{kind:'day',key})):el('span')
     cell.className='ins-day';cell.dataset.day=key;cell.dataset.count=String(n)
     cell.style.gridRow=String((i+monday)%7+1);cell.style.gridColumn=String(Math.floor((i+monday)/7)+2)
-    cell.style.setProperty('--weight',weight(n)+'%');cell.title=label
+    cell.style.setProperty('--weight',weight(n)+'%');chartTooltip(cell,label)
     if(n)cell.ariaLabel=label
     grid.append(cell)
   }
@@ -251,6 +254,7 @@ export function compareOffers(a:Report,b:Report,inspect:(side:'A'|'B')=>void){
     const {offers,submitted}=r.summary,p=percent(offers,submitted)
     const row=btn('',()=>inspect(side));row.disabled=!submitted
     row.ariaLabel=side+' · '+tr('Конверсия в оффер','Offer conversion')+' · '+p
+    chartTooltip(row,row.ariaLabel+' · '+number(offers)+' / '+number(submitted))
     const rail=el('span'),fill=el('i');fill.style.width=(submitted?offers/submitted*100:0)+'%';rail.append(fill)
     row.append(el('b',side),rail,el('strong',p));box.append(row)
   }
