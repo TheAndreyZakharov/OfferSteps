@@ -34,13 +34,7 @@ fn migrate(db: &mut Connection) -> rusqlite::Result<()> {
     tx.commit()
 }
 
-#[tauri::command]
-fn count_applications(db: tauri::State<Database>) -> Result<i64, String> {
-    db.lock()
-        .map_err(|_| "Database unavailable")?
-        .query_row("SELECT count(*) FROM applications", [], |row| row.get(0))
-        .map_err(|err| err.to_string())
-}
+mod applications;
 
 fn main() {
     tauri::Builder::default()
@@ -52,7 +46,12 @@ fn main() {
             app.manage(Mutex::new(db));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![count_applications])
+        .invoke_handler(tauri::generate_handler![
+            applications::list,
+            applications::save,
+            applications::remove,
+            applications::history
+        ])
         .run(tauri::generate_context!())
         .expect("Cannot start OfferSteps");
 }
