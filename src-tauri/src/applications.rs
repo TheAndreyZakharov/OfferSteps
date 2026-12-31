@@ -436,6 +436,22 @@ fn measure_local_workload() {
         let metrics = super::analytics::calculate(&db).unwrap();
         assert_eq!(serde_json::to_value(metrics).unwrap()["interviews"], 10000);
     });
+    measure("funnel", &|| {
+        let report = crate::funnel::calculate(&db, &Default::default()).unwrap();
+        let data = serde_json::to_value(report).unwrap();
+        assert_eq!(
+            data["counts"],
+            serde_json::json!([10000, 10000, 10000, 0, 0])
+        );
+        assert_eq!(data["sources"][0]["count"], 10000);
+    });
+    measure("dashboard", &|| {
+        let data =
+            serde_json::to_value(crate::dashboard::overview(&db, "2026-01-01T09:00").unwrap())
+                .unwrap();
+        assert_eq!(data["active"], 10000);
+        assert_eq!(data["upcoming"].as_array().unwrap().len(), 5);
+    });
     measure("calendar", &|| {
         let entries = super::calendar::query(&db, "2026-01-01", "2026-02-01").unwrap();
         assert_eq!(entries.len(), 867);

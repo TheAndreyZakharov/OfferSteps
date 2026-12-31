@@ -13,7 +13,7 @@ pub struct Dashboard {
     awaiting: u32,
 }
 
-fn overview(db: &Connection, now: &str) -> rusqlite::Result<Dashboard> {
+pub(super) fn overview(db: &Connection, now: &str) -> rusqlite::Result<Dashboard> {
     let (active,offers,awaiting)=db.query_row(
       "SELECT count(*) FILTER(WHERE status IN ('applied','review','invited','scheduled','interviewed','waiting','task','negotiation','offer')),
               count(*) FILTER(WHERE status='offer'),count(*) FILTER(WHERE status='waiting')

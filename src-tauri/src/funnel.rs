@@ -66,7 +66,7 @@ impl Filter {
     }
 }
 
-fn calculate(db: &Connection, f: &Filter) -> rusqlite::Result<Report> {
+pub(super) fn calculate(db: &Connection, f: &Filter) -> rusqlite::Result<Report> {
     use std::collections::HashMap;
     let mut stmt=db.prepare(&format!("{COHORT}
       SELECT source,resume,count(*),count(*) FILTER(WHERE invited),count(*) FILTER(WHERE interviewed),
