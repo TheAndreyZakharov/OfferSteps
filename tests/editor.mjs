@@ -5,6 +5,11 @@ const browser = await chromium.launch()
 try {
   const page = await browser.newPage({ viewport: {width:780,height:520} })
   page.setDefaultTimeout(4500)
+  const checkLayout=async name=>{
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),name)
+    const dir=process.env.OFFERSTEPS_SCREENSHOTS
+    if(dir)await page.screenshot({path:dir+'/'+name+'.png',animations:'disabled'})
+  }
   const errors=[]
   page.on('pageerror',e=>errors.push(e.message))
   await page.route('https://offersteps.test/**',route=>{
@@ -30,6 +35,7 @@ try {
   })
   await page.clock.setFixedTime(new Date(2026,11,31,12))
   await page.goto('https://offersteps.test/')
+  await checkLayout('empty')
   await page.click('#add')
   assert.equal(await page.textContent('dialog h2'),'Новая вакансия')
   await page.fill('#company','Synthetic')
@@ -45,6 +51,7 @@ try {
   await page.locator('.stage-grid select').selectOption('passed')
   await page.locator('input[type=datetime-local]').fill('2026-12-31T14:30')
   await page.getByLabel('Вопросы').fill('Sample question')
+  await checkLayout('stages')
   await page.getByText('＋ Техинтервью').click()
   await page.getByText('↑ Выше').last().click()
   await page.click('form .primary')
@@ -57,6 +64,10 @@ try {
   await page.click('#cancel')
   await page.click('#calendar')
   await page.waitForSelector('.agenda button')
+  await checkLayout('month')
+  await page.emulateMedia({colorScheme:'dark',reducedMotion:'reduce'})
+  await page.setViewportSize({width:1150,height:760})
+  await checkLayout('month-dark')
   assert.equal(await page.locator('.dates button').count(),42)
   assert.equal(await page.textContent('.agenda time'),'14:30')
   await page.click('.agenda button')
@@ -73,6 +84,7 @@ try {
   await page.click('#backups')
   await page.getByText('Создать копию').click()
   await page.getByText('Восстановить…').click()
+  await checkLayout('restore')
   await page.getByText('Отмена').click()
   assert.equal(await page.locator('dialog[open]').count(),0)
   await page.getByText('Восстановить…').click()
@@ -91,6 +103,7 @@ try {
   await page.click('form .primary')
   await page.waitForSelector('#active[aria-pressed=true]')
   assert.equal(await page.textContent('td span'),'Получен оффер')
+  await checkLayout('table')
   assert.deepEqual(errors,[])
   console.log('Editor checks passed')
 } finally {
