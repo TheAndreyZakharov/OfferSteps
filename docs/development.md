@@ -31,3 +31,17 @@ Run `npx playwright install chromium` once, then `npm run test:ui`.
 The test loads built assets in Chromium with a simulated Tauri bridge and
 synthetic records. Rust tests separately exercise the editor payload against
 SQLite in memory. Check the native WebView separately before distributing.
+
+## Synthetic workload
+
+Run the following command from the project root. Add `--release` before the
+test name for optimized Rust and SQLite timings.
+
+```sh
+cargo test --manifest-path src-tauri/Cargo.toml measure_local_workload -- --ignored --nocapture
+```
+
+The test creates a temporary database with 10,000 applications, 100,000
+status events and 10,000 stage snapshots. It checks result counts and prints
+median times across seven runs per operation. It excludes frontend rendering,
+IPC, production disk access patterns and WebView startup.

@@ -16,7 +16,7 @@ pub struct Metrics {
     silent: i64,
 }
 
-fn calculate(conn: &Connection) -> rusqlite::Result<Metrics> {
+pub(super) fn calculate(conn: &Connection) -> rusqlite::Result<Metrics> {
     conn.query_row(
         "WITH flags AS (
       SELECT application_id,

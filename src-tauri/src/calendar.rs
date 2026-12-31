@@ -14,7 +14,7 @@ pub struct Entry {
     state: String,
 }
 
-fn query(db: &Connection, start: &str, end: &str) -> rusqlite::Result<Vec<Entry>> {
+pub(super) fn query(db: &Connection, start: &str, end: &str) -> rusqlite::Result<Vec<Entry>> {
     let mut stmt = db.prepare(
         "SELECT a.id,a.company,a.position,
             j.value->>'name', j.value->>'scheduled', j.value->>'minutes', j.value->>'state'

@@ -360,3 +360,66 @@ pub async fn application(db: State<'_, Database>, id: i64) -> Result<Application
         )
     })
 }
+
+#[test]
+#[ignore = "manual synthetic workload"]
+fn measure_local_workload() {
+    use std::time::Instant;
+    let mut db = Connection::open("").unwrap();
+    super::migrate(&mut db).unwrap();
+    db.execute_batch(r#"
+      BEGIN;
+      WITH RECURSIVE ids(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM ids WHERE i<10000)
+      INSERT INTO applications(company,position,status,notes,source,location)
+        SELECT 'Компания '||i, 'Rust Engineer', 'scheduled', 'Synthetic notes', 'Referral', 'Москва' FROM ids;
+      WITH statuses(status) AS (VALUES('saved'),('applied'),('review'),('invited'),('scheduled'),('interviewed'),('waiting'),('task'),('interviewed'),('scheduled'))
+      INSERT INTO events(application_id,status) SELECT id,s.status FROM applications CROSS JOIN statuses s;
+      INSERT INTO stage_versions(application_id,snapshot)
+      SELECT id,json_array(json_object('name','Screen','state','scheduled','scheduled',
+             date('2026-01-01','+'||(id%365)||' days') || 'T09:00')) FROM applications;
+      COMMIT;"#).unwrap();
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM events", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        100000
+    );
+    let measure = |name: &str, run: &dyn Fn()| {
+        let mut times = vec![];
+        for _ in 0..7 {
+            let start = Instant::now();
+            run();
+            times.push(start.elapsed());
+        }
+        times.sort();
+        println!("{name} median {:?}", times[3]);
+    };
+    for (q, sort, total) in [
+        ("", "newest", 10000),
+        ("КОМПАНИЯ 9999", "newest", 1),
+        ("", "company", 10000),
+    ] {
+        measure(&format!("list query={q} sort={sort}"), &|| {
+            let result = page(
+                &db,
+                Filter {
+                    archived: false,
+                    offset: 0,
+                    query: q.into(),
+                    status: String::new(),
+                    sort: sort.into(),
+                },
+            )
+            .unwrap();
+            assert_eq!(result.total, total);
+            assert_eq!(result.items.len(), total.min(100) as usize);
+        });
+    }
+    measure("metrics", &|| {
+        let metrics = super::analytics::calculate(&db).unwrap();
+        assert_eq!(serde_json::to_value(metrics).unwrap()["interviews"], 10000);
+    });
+    measure("calendar", &|| {
+        let entries = super::calendar::query(&db, "2026-01-01", "2026-02-01").unwrap();
+        assert_eq!(entries.len(), 867);
+    });
+}
