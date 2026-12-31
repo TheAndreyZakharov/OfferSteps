@@ -1,4 +1,5 @@
 import { t, language, setLanguage } from './locale'
+import { isDemo, demoBadge, demoWelcome, exportLabel } from './demo'
 import {draftRecovery,clearDrafts} from './drafts'
 import {statusCatalog} from './status-catalog'
 import {recordHistory} from './record-history'
@@ -39,11 +40,13 @@ document.body.innerHTML = `
 <div class="window-space" data-tauri-drag-region aria-hidden="true"></div>
 <aside><div class="brand"><img src="${logo}" width="34" height="34" alt=""><b>OfferSteps</b></div>
 <nav aria-label="${t("Навигация")}">${navigation()}</nav>
+<div class="demo-indicator" id="demo-indicator" role="status" hidden></div>
 <div class="sidebar-locales" role="group" aria-label="Language / Язык"><button type="button" lang="ru" title="Русский" data-lang="ru">RU</button><button type="button" lang="en" title="English" data-lang="en">EN</button></div>
 <div class="sidebar-foot">${icon('shield')}<span>${t("Данные на устройстве")}</span></div></aside>
 <main id="workspace" tabindex="-1">
 <header class="page-head"><div class="page-heading"><p class="eyebrow"></p><div class="title-line"><h1 id="view-title"></h1><span id="record-count" hidden></span></div><p class="subtitle"></p></div>
-<button class="primary" id="add" title="${t("Новая вакансия")}">${icon('plus')}<span>${t("Вакансия")}</span></button></header>
+<div class="page-actions"><button type="button" id="export-data" title="${exportLabel}" hidden>${icon('backups')}<span>${exportLabel}</span></button>
+<button class="primary" id="add" title="${t("Новая вакансия")}">${icon('plus')}<span>${t("Вакансия")}</span></button></div></header>
 <div class="tools">
 <label class="search-box">${icon('search')}<input id="search" type="search" placeholder="${t("Поиск по вакансиям и заметкам")}" aria-label="${t("Поиск")}"></label>
 <select id="filter" aria-label="${t("Статус")}"><option value="">${t("Все статусы")}</option></select>
@@ -111,6 +114,7 @@ search.oninput=()=>{
   timer=window.setTimeout(refresh,160)
 }
 let archived=false, offset=0, request=0
+let demo=false
 let current:number|null=null
 let stageReady=Promise.resolve(),formSession=0
 const draftSnapshot=()=>({
@@ -238,6 +242,8 @@ function present(page:string){
   el('.eyebrow').textContent=groups.find(([,ids])=>ids.includes(page))?.[0]??''
   el('.subtitle').textContent=subtitle
   el('#record-count').hidden=true
+  button('export-data').hidden=!(page==='active'||page==='archive'||page==='analytics'||page==='dashboard'&&!demo)
+  if(demo){try{localStorage.setItem('offersteps.demo.last-view',page)}catch{ /* Preserve the current view during this session. */ }}
   if(document.body.dataset.view!==page){document.body.dataset.view=page;window.scrollTo(0,0)}
 }
 function showPage(page:string,_title:string){
@@ -260,13 +266,25 @@ button('dashboard').onclick=async()=>{
       archived=false;offset=0;search.value='';filter.value=key
       void load()
     })
-    if(seq===request)panel.replaceChildren(view)
+    if(seq===request){
+      panel.replaceChildren(view)
+      if(demo)panel.prepend(demoWelcome(()=>button('analytics').click(),goToExport))
+    }
   }catch{if(seq===request)panel.textContent=t("Не удалось загрузить обзор")}
 }
 button('backups').onclick=()=>{
   showPage('backups',t("Данные"))
   el('section').replaceChildren(backups(),transfer())
 }
+function goToExport(){
+  button('backups').click()
+  // The Data view owns export formats and confirmation. Navigation alone
+  // must never create or write an export file.
+  const target=el<HTMLElement>('#view').querySelector<HTMLSelectElement>('[data-format]')
+  target?.focus({preventScroll:true})
+  target?.scrollIntoView({block:'center'})
+}
+button('export-data').onclick=goToExport
 button('reminders').onclick=()=>{
   showPage('reminders',t("Напоминания"))
   el('section').replaceChildren(tasks.root)
@@ -367,4 +385,23 @@ window.onkeydown=e=>{
     if(input&&input.getClientRects().length){e.preventDefault();input.focus();input.select()}
   }
 }
-void load()
+async function initialize(){
+  demo=await isDemo()
+  if(demo){
+    demoBadge(el('#demo-indicator'))
+    const alreadySelected=document.body.dataset.view
+    if(request){
+      if(alreadySelected)present(alreadySelected)
+      if(alreadySelected==='dashboard'&&el('#view').querySelector('.dashboard')&&!el('#view').querySelector('.demo-welcome'))
+        el('#view').prepend(demoWelcome(()=>button('analytics').click(),goToExport))
+      return
+    }
+    let page='dashboard'
+    try{
+      const saved=localStorage.getItem('offersteps.demo.last-view')
+      if(saved&&Object.hasOwn(destinations,saved))page=saved
+    }catch{ /* A fresh demo defaults to the overview. */ }
+    button(page).click()
+  }else if(!request)void load()
+}
+void initialize()
