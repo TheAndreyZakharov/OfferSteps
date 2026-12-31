@@ -308,3 +308,40 @@ fn invalid_salary_rolls_back_the_entire_change() {
     assert_eq!(data.items[0].details.salary_max, Some(200));
     assert_eq!(data.items[0].details.rating, Some(4));
 }
+
+#[test]
+fn editor_payload_is_atomic_with_stage_versions() {
+    let mut db = Connection::open_in_memory().unwrap();
+    super::migrate(&mut db).unwrap();
+    let payload = |id: Option<i64>, status: &str| {
+        serde_json::from_value::<Application>(serde_json::json!({
+            "id":id,"company":"Synthetic","position":"Engineer","status":status,"notes":"",
+            "details":{"salary_min":120,"salary_max":150}
+        }))
+        .unwrap()
+    };
+    let stages = || {
+        serde_json::from_value::<StageEdit>(serde_json::json!({
+        "version":0,"items":[{"key":"one","name":"Screen","state":"passed","questions":"Sample question"}]
+    })).unwrap()
+    };
+    let id = write(&mut db, payload(None, "saved"), Some(stages())).unwrap();
+    assert!(write(&mut db, payload(Some(id), "accepted"), Some(stages())).is_err());
+    let row = db
+        .query_row(
+            "SELECT a.status, a.salary_max, json_extract(v.snapshot,'$[0].questions'),
+        (SELECT count(*) FROM events WHERE application_id=a.id)
+        FROM applications a JOIN stage_versions v ON a.id=v.application_id WHERE a.id=?",
+            [id],
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, i64>(3)?,
+                ))
+            },
+        )
+        .unwrap();
+    assert_eq!(row, ("saved".into(), 150, "Sample question".into(), 1));
+}

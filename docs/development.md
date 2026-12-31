@@ -24,3 +24,10 @@ On macOS its path is
 `~/Library/Application Support/com.theandreyzakharov.offersteps/offersteps.sqlite3`.
 Use synthetic data for development. For automated storage tests run
 `cargo test --manifest-path src-tauri/Cargo.toml` with in-memory fixtures.
+
+## Editor checks
+
+Run `npx playwright install chromium` once, then `npm run test:ui`.
+The test loads built assets in Chromium with a simulated Tauri bridge and
+synthetic records. Rust tests separately exercise the editor payload against
+SQLite in memory. Check the native WebView separately before distributing.
