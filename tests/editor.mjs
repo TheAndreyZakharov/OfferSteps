@@ -19,6 +19,11 @@ try {
   await page.addInitScript(()=>{
     let saved
     window.__TAURI_INTERNALS__={invoke:async(command,args)=>{
+      if(command==='funnel')return {
+        counts:[10,4,2,3,1],overlap:[4,2,1,1],open:2,rejected:3,withdrawn:1,silent:2,
+        sources:[{name:'Board',count:10,invited:4,offers:3}],resumes:[{name:'CV 1',count:10,invited:4,offers:3}]
+      }
+      if(command==='funnel_members')return [{...saved.item,applied:'2026-12-31'}]
       if(command==='backups')return args.action==='list'?[]:[{timestamp:123456789,bytes:1024}]
       if(command==='list')return saved?{items:[saved.item],total:1}:{items:[],total:0}
       if(command==='save'){
@@ -104,6 +109,22 @@ try {
   await page.waitForSelector('#active[aria-pressed=true]')
   assert.equal(await page.textContent('td span'),'Получен оффер')
   await checkLayout('table')
+  await page.click('#analytics')
+  await page.waitForSelector('button.step')
+  await checkLayout('funnel-dark')
+  await page.emulateMedia({colorScheme:'light'})
+  await page.setViewportSize({width:780,height:520})
+  await checkLayout('funnel')
+  const offers=page.locator('button.step').nth(3)
+  assert.equal(await offers.locator('span').last().textContent().then(t=>t.replace(/\s/g,'')),'50%')
+  await offers.click()
+  await page.locator('.members button').first().click()
+  assert.equal(await page.inputValue('#company'),'Synthetic')
+  await page.click('#cancel')
+  await page.getByText('Board',{exact:true}).click()
+  await page.locator('.chips button').waitFor()
+  await page.getByText('Сбросить',{exact:true}).click()
+  assert.equal(await page.locator('.chips button').count(),0)
   assert.deepEqual(errors,[])
   console.log('Editor checks passed')
 } finally {

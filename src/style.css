@@ -103,3 +103,31 @@ td small {display:block;margin:4px 0 0}
 .backups dialog {padding-top:24px}
 .archive-option {display:flex;align-items:center;gap:6px}
 .archive-option input {margin:0;width:auto;accent-color:var(--accent)}
+.funnel {padding:22px}
+.period,.chips,.outcomes {display:flex;gap:10px;flex-wrap:wrap}
+.period label {flex:1;color:var(--muted)}
+.report {margin-top:16px}
+.chips button {margin-top:10px;background:var(--tint);color:var(--accent);overflow-wrap:anywhere}
+.step {display:grid;grid-template-columns:minmax(140px,1fr) 55px 100px 80px;gap:8px;align-items:center;text-align:right;padding:3px;width:100%;background:none;font-variant-numeric:tabular-nums}
+div.step {color:var(--muted);font-size:12px}
+.step>span:first-child {text-align:left;padding:9px}
+button.step>span:first-child {background:linear-gradient(to right,var(--tint) var(--share),transparent var(--share));border-radius:6px;color:var(--accent)}
+button.step[aria-pressed=true] {box-shadow:inset 0 0 0 1px var(--accent)}
+button.step:hover {background:var(--soft)}
+.members {max-height:240px;overflow:auto}
+.members button {display:block;width:100%;margin:3px 0;text-align:left;overflow-wrap:anywhere}
+.report p {color:var(--muted);font-size:13px}
+.outcomes span {flex:1 1 80px;padding:12px;background:var(--soft);border-radius:10px;font-size:12px;overflow-wrap:anywhere}
+.outcomes b {display:block;font-size:22px}
+.funnel summary,.overview>summary {font-size:16px;font-weight:600;padding:10px 0}
+.funnel td,.funnel th {padding:10px 5px;text-align:right}
+.funnel td:first-child,.funnel th:first-child {width:30%;text-align:left;color:var(--accent)}
+.funnel td:not(:first-child) {cursor:auto}
+.overview {margin:0 22px 18px;border-top:1px solid var(--line)}
+@media(max-width:930px){
+  .funnel {padding:14px}
+  .funnel table,.funnel td button {font-size:12px}
+  .funnel th {font-size:11px}
+  .funnel th:first-child {width:24%}
+  .outcomes span {flex-basis:40%}
+}

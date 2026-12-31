@@ -48,6 +48,7 @@ mod analytics;
 mod applications;
 mod backups;
 mod calendar;
+mod funnel;
 mod stages;
 
 fn main() {
@@ -69,6 +70,8 @@ fn main() {
             applications::remove,
             applications::history,
             stages::stages,
+            funnel::funnel,
+            funnel::funnel_members,
             analytics::metrics
         ])
         .run(tauri::generate_context!())

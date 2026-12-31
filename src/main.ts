@@ -1,3 +1,4 @@
+import { funnel } from './funnel'
 import { backups } from './backups'
 import { calendar } from './calendar'
 import { stageEditor } from './stages'
@@ -146,17 +147,20 @@ async function load(){
     }
   }catch{if(seq===request)panel.textContent='Не удалось загрузить вакансии. Откройте приложение OfferSteps.'}
 }
-const schedule=calendar(async id=>{
+async function openApplication(id:number,showSteps=false){
   const seq=request
   try {
     const item=await invoke<Item>('application',{id})
     if(seq===request&&!modal.open){
       edit(item)
+      if(!showSteps)return
       el<HTMLDetailsElement>('#steps').open=true
       el('#steps').scrollIntoView({block:'center'})
     }
   }catch{if(seq===request)alert('Вакансия недоступна')}
-})
+}
+const schedule=calendar(id=>openApplication(id,true))
+const report=funnel(openApplication)
 function showPage(page:string,title:string){
   clearTimeout(timer)
   const seq=++request
@@ -177,11 +181,23 @@ button('calendar').onclick=()=>{
 button('analytics').onclick=async()=>{
   const seq=showPage('analytics','Аналитика')
   const panel=el('section')
-  panel.textContent='Загрузка…'
-  try {
-    const view=await analytics()
-    if(seq===request)panel.replaceChildren(view)
-  }catch{if(seq===request)panel.textContent='Не удалось загрузить статистику'}
+  const overview=elOrCreateOverview()
+  panel.replaceChildren(report.root,overview)
+  await report.refresh()
+  function elOrCreateOverview(){
+    const details=document.createElement('details')
+    details.className='overview'
+    details.innerHTML='<summary>Все вакансии за всё время</summary>'
+    details.ontoggle=async()=>{
+      if(!details.open||details.childElementCount>1)return
+      details.ontoggle=null
+      try{
+        const view=await analytics()
+        if(seq===request)details.append(view)
+      }catch{details.append('Не удалось загрузить статистику')}
+    }
+    return details
+  }
 }
 button('active').onclick=()=>{archived=false;offset=0;void load()}
 button('archive').onclick=()=>{archived=true;offset=0;void load()}
@@ -201,7 +217,8 @@ async function update(deleting:boolean){
       archived=archiveOption.checked
     }
     modal.close()
-    if(schedule.root.isConnected)await schedule.refresh()
+    if(report.root.isConnected)button('analytics').click()
+    else if(schedule.root.isConnected)await schedule.refresh()
     else await load()
   }catch{alert('Не удалось записать изменения. Попробуйте ещё раз.')}
   finally{pending=false}

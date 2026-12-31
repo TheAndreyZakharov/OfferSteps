@@ -1,0 +1,154 @@
+import { invoke } from '@tauri-apps/api/core'
+
+type Group = { name:string, count:number, offers:number, invited:number }
+type Report = {
+  counts:number[], overlap:number[], sources:Group[], resumes:Group[],
+  open:number, rejected:number, withdrawn:number, silent:number
+}
+type Member = { id:number, company:string, position:string, applied:string }
+const milestones=['Отклики','Приглашения','Интервью пройдены','Офферы','Офферы приняты']
+const percent=(n:number,d:number)=>d?(n/d).toLocaleString('ru',{style:'percent',maximumFractionDigits:1}):'—'
+
+function element<K extends keyof HTMLElementTagNameMap>(tag:K,text=''){
+  const node=document.createElement(tag)
+  node.textContent=text
+  return node
+}
+
+export function funnel(open:(id:number)=>Promise<void>){
+  const root=element('div')
+  root.className='funnel'
+  root.innerHTML=`
+    <header><h2>Воронка откликов</h2><button>Сбросить</button></header>
+    <div class="period"><label>Дата отклика с<input type="date"></label><label>по<input type="date"></label></div>
+    <div class="chips"></div><div class="report" aria-live="polite"></div>`
+  const [from,until]=root.querySelectorAll('input')
+  const panel=root.querySelector<HTMLElement>('.report')!
+  const chips=root.querySelector<HTMLElement>('.chips')!
+  let source:string|null=null,resume:string|null=null,revision=0
+  const filter=()=>({from:from.value,until:until.value,source,resume})
+  const choose=(key:'source'|'resume',name:string|null)=>{
+    if(key==='source')source=name
+    else resume=name
+    void refresh()
+  }
+  from.onchange=until.onchange=()=>void refresh()
+  root.querySelector('button')!.onclick=()=>{
+    from.value=until.value=''
+    source=resume=null
+    void refresh()
+  }
+  function comparison(title:string,groups:Group[],key:'source'|'resume'){
+    const block=element('details')
+    block.open=true
+    block.append(element('summary',title))
+    const table=element('table')
+    const head=table.createTHead().insertRow()
+    for(const label of ['Группа','Отклики','Приглашения','Офферы','В оффер'])head.append(element('th',label))
+    const body=table.createTBody()
+    let cursor=0
+    const more=element('button','Показать ещё')
+    const append=()=>{
+      for(const group of groups.slice(cursor,cursor+20)){
+        const row=body.insertRow()
+        const btn=element('button',group.name||'Не указано')
+        btn.onclick=()=>choose(key,group.name)
+        row.insertCell().append(btn)
+        for(const value of [group.count,group.invited,group.offers,percent(group.offers,group.count)])row.insertCell().textContent=String(value)
+      }
+      cursor+=20
+      more.hidden=cursor>=groups.length
+    }
+    more.onclick=append
+    append()
+    block.append(table,more)
+    return block
+  }
+
+  async function refresh(){
+    const seq=++revision
+    chips.replaceChildren()
+    for(const key of ['source','resume'] as const){
+      const name=filter()[key]
+      if(name===null)continue
+      const chip=element('button',(key==='source'?'Источник · ':'Резюме · ')+(name||'Не указано')+' ×')
+      chip.onclick=()=>choose(key,null)
+      chips.append(chip)
+    }
+    if(from.value&&until.value&&from.value>until.value){
+      panel.textContent='Начало периода должно быть не позже его окончания.'
+      return
+    }
+    panel.textContent='Расчёт…'
+    let data:Report
+    try{data=await invoke<Report>('funnel',{filter:filter()})}
+    catch{if(seq===revision)panel.textContent='Не удалось рассчитать воронку';return}
+    if(seq!==revision)return
+    const {counts,overlap}=data
+    if(!counts[0]){
+      panel.textContent='Откликов за этот период нет. Укажите дату отклика или выберите статус «Отклик отправлен» в карточке.'
+      return
+    }
+    panel.replaceChildren()
+    const head=element('div')
+    head.className='step'
+    for(const label of ['Этап','Всего','От откликов','От пред.'])head.append(element('span',label))
+    panel.append(head)
+    const members=element('div')
+    members.className='members'
+    let selection=0
+    const buttons:HTMLButtonElement[]=[]
+    milestones.forEach((label,step)=>{
+      const row=element('button')
+      buttons.push(row)
+      row.className='step'
+      const bar=element('span',label)
+      bar.style.setProperty('--share',100*counts[step]/counts[0]+'%')
+      row.append(bar,element('b',String(counts[step])),element('span',percent(counts[step],counts[0])),
+        element('span',step?percent(overlap[step-1],counts[step-1]):'—'))
+      row.disabled=!counts[step]
+      row.onclick=()=>{
+        const active=row.ariaPressed!=='true'
+        buttons.forEach(btn=>btn.ariaPressed=String(active&&row===btn))
+        members.replaceChildren()
+        const token=++selection
+        if(!active)return
+        const more=element('button','Показать ещё')
+        let offset=0
+        const fetch=async()=>{
+          more.disabled=true
+          more.textContent='Загрузка…'
+          try{
+            const entries=await invoke<Member[]>('funnel_members',{filter:filter(),step,offset})
+            if(seq!==revision||token!==selection)return
+            for(const item of entries){
+              const link=element('button',item.company+' · '+item.position+' · '+item.applied)
+              link.onclick=()=>void open(item.id)
+              members.insertBefore(link,more)
+            }
+            offset+=entries.length
+            more.hidden=offset>=counts[step]||!entries.length
+            more.textContent='Показать ещё'
+          }catch{more.textContent='Повторить загрузку'}
+          finally{more.disabled=false}
+        }
+        more.onclick=()=>void fetch()
+        members.append(more)
+        void fetch()
+      }
+      panel.append(row)
+    })
+    panel.append(members)
+    panel.append(element('p','Включены архивные вакансии с датой отклика или статусом отправки в истории. Последний столбец показывает долю вакансий с предыдущего этапа, дошедших до этого. Пропущенные этапы не засчитываются.'))
+    const outcomes=element('div')
+    outcomes.className='outcomes'
+    for(const [label,count] of Object.entries({'В работе':data.open,'Отказы работодателя':data.rejected,'Мои отказы':data.withdrawn,'Без ответа':data.silent})){
+      const tile=element('span',label)
+      tile.prepend(element('b',String(count)))
+      outcomes.append(tile)
+    }
+    panel.append(outcomes,element('p','Незавершённые процессы входят в число откликов. При малой выборке сравнивайте абсолютные значения. Нажмите на группу, чтобы отфильтровать воронку.'),
+      comparison('Источники вакансий',data.sources,'source'),comparison('Версии резюме',data.resumes,'resume'))
+  }
+  return {root,refresh}
+}
