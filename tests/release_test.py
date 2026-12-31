@@ -17,7 +17,7 @@ def create_platform(root, platform):
     folder = root / platform
     folder.mkdir()
     archive, files = release.layout(platform, VERSION, SOURCE)
-    if platform == "macOS-universal":
+    if platform == release.MAC:
         import hashlib
         binary = b"synthetic Mach-O"
         (folder / files[0]).write_bytes(b"synthetic DMG")
@@ -39,14 +39,21 @@ def create_platform(root, platform):
     return folder
 
 
-def create_set(root):
-    for p in release.PLATFORMS:
+def create_remote(root):
+    for p in release.REMOTE:
         create_platform(root, p)
-    (root / release.RELEASE).write_bytes(release.json_bytes(release.release_metadata(VERSION, SOURCE)))
+    (root / release.RELEASE).write_bytes(release.json_bytes(release.release_metadata(VERSION, SOURCE, release.REMOTE)))
     names = [release.RELEASE]
-    for p in release.PLATFORMS:
+    for p in release.REMOTE:
         names.extend(release.verify_platform(root / p, p, VERSION, SOURCE))
     (root / release.SUMS).write_bytes(release.manifest(root, names))
+
+
+def create_set(root):
+    create_remote(root)
+    with tempfile.TemporaryDirectory() as scratch:
+        mac = create_platform(Path(scratch), release.MAC)
+        release.assemble_hybrid(root, mac, VERSION, SOURCE)
 
 
 class ReleaseTests(unittest.TestCase):
@@ -59,16 +66,38 @@ class ReleaseTests(unittest.TestCase):
             names = [line.split("  ", 1)[1] for line in lines]
             self.assertEqual(names, sorted(names))
             self.assertEqual(release.manifest(root, reversed(names)), (root / release.SUMS).read_bytes())
-            archive = root.parent / (root.name + ".zip")
-            try:
-                with zipfile.ZipFile(archive, "w") as z:
-                    for file in root.rglob("*"):
-                        if file.is_file():
-                            z.write(file, file.relative_to(root).as_posix())
-                with tempfile.TemporaryDirectory() as destination:
-                    self.assertEqual(release.extract_set(archive, Path(destination), SOURCE), VERSION)
-            finally:
-                archive.unlink(missing_ok=True)
+            archive = root / release.complete_name(VERSION, SOURCE)
+            with zipfile.ZipFile(archive) as z:
+                entries = release.archive_entries(z)
+                self.assertIn(release.PAYLOAD_SUMS, entries)
+                self.assertNotIn(release.SUMS, entries)
+                self.assertEqual(z.read(release.PAYLOAD_SUMS), (root / release.PAYLOAD_SUMS).read_bytes())
+
+    def test_remote_download_combines_only_with_matching_mac(self):
+        with tempfile.TemporaryDirectory() as path:
+            parent = Path(path)
+            remote = parent / "remote"
+            remote.mkdir()
+            create_remote(remote)
+            archive = parent / "remote.zip"
+            with zipfile.ZipFile(archive, "w") as z:
+                for file in remote.rglob("*"):
+                    if file.is_file():
+                        z.write(file, file.relative_to(remote).as_posix())
+            downloaded = parent / "download"
+            downloaded.mkdir()
+            release.extract_remote(archive, downloaded, VERSION, SOURCE)
+            with tempfile.TemporaryDirectory() as scratch:
+                mac = create_platform(Path(scratch), release.MAC)
+                meta = mac / release.META
+                old = meta.read_bytes()
+                meta.write_bytes(release.json_bytes(release.metadata(release.MAC, VERSION, "f" * 40)))
+                with self.assertRaises(ValueError):
+                    release.assemble_hybrid(downloaded, mac, VERSION, SOURCE)
+                self.assertFalse((downloaded / release.MAC).exists())
+                meta.write_bytes(old)
+                release.assemble_hybrid(downloaded, mac, VERSION, SOURCE)
+                release.verify_set(downloaded, VERSION, SOURCE)
 
     def test_corruption_missing_extra_and_duplicate_checksum(self):
         with tempfile.TemporaryDirectory() as path:
@@ -147,7 +176,7 @@ class ReleaseTests(unittest.TestCase):
                 output = Path(destination) / "output"
                 output.mkdir()
                 with self.assertRaises(ValueError):
-                    release.extract_set(archive, output, SOURCE)
+                    release.extract_remote(archive, output, VERSION, SOURCE)
                 self.assertEqual(list(output.iterdir()), [])
 
 

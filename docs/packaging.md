@@ -8,9 +8,11 @@ Run `npm ci` at the repository root.
 
 ## macOS
 
-Use `npm run release:macos` for a verified local ZIP and DMG with
-checksums for your Mac's architecture only. For a combined release,
-`npm run release:all` starts all three platform builds on GitHub Actions. See the [releases directory](../releases/). The lower-level build
+Use `npm run release:macos` to create a verified Apple silicon (arm64)
+ZIP and DMG with checksums on the local Mac. For the complete release,
+`npm run release:all` builds macOS locally and dispatches Windows/Linux
+only to GitHub Actions. See the [releases directory](../releases/).
+The lower-level build
 and signature checks are:
 
 ```sh
@@ -23,12 +25,7 @@ The explicit CI environment setting also skips Finder automation for custom
 icon positioning in the DMG. The app keeps its normal native interface;
 packaging does not require permission to control Finder.
 
-For one distribution covering both Apple silicon and Intel, install both
-targets with `rustup target add aarch64-apple-darwin x86_64-apple-darwin` and
-add `--target universal-apple-darwin` before `--bundles`. Outputs then live in
-`src-tauri/target/universal-apple-darwin/release/bundle/`.
-Run `lipo -archs` on `OfferSteps.app/Contents/MacOS/offersteps` to check both
-slices. Architecture inspection is not a substitute for launching on both CPUs.
+Intel Mac is not a release target.
 
 Open the DMG and drag OfferSteps into Applications. The app is ad hoc signed:
 its signature can be verified for integrity, but **does not identify a trusted
@@ -57,13 +54,14 @@ test on the oldest distribution you intend to support.
 
 ## Inspecting artifacts before distribution
 
-The **Desktop packages** GitHub Actions workflow is manual. Select a branch
-under Actions → Desktop packages → Run workflow. It checks and compiles the
-same source revision on three native runners and uploads per-platform
-archives, packages and SHA-256 manifests. Only after every platform passes
-checks is a single combined artifact uploaded for seven days. Use
-`npm run release:fetch -- RUN_ID` to validate and download it to
-`releases/latest/` on a Mac. The workflow never creates a public release or tag. Hosted runner usage
+The **Desktop packages** manual GitHub Actions workflow builds only
+Windows x64 and Linux x64 using standard native runners. It verifies
+their archives and SHA-256 manifests, then uploads one combined remote
+artifact for seven days. The local `npm run release:all` command compiles
+Apple silicon on the Mac, waits for the remote run, validates the same
+source commit on all three platforms, and creates the full local package
+in `releases/latest/`. Resume with `npm run release:fetch -- RUN_ID`.
+It never creates a public release or tag. Hosted runner usage
 may count against the repository's Actions allowance. Only publish artifacts
 after testing them on the intended systems, including a first launch with a
 fresh OS user, creating a synthetic application, restarting offline, and

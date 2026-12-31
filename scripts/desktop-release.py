@@ -3,6 +3,7 @@
 Only native runners create packages. Verification uses fixed entry names and
 canonical SHA-256 manifests; archives never supply filesystem destinations.
 """
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -21,7 +22,10 @@ import zlib
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "TheAndreyZakharov/OfferSteps"
 WORKFLOW = "desktop-packages.yml"
-PLATFORMS = ("Linux-x64", "Windows-x64", "macOS-universal")
+REMOTE = ("Linux-x64", "Windows-x64")
+MAC = "macOS-arm64"
+PLATFORMS = (*REMOTE, MAC)
+PAYLOAD_SUMS = "PAYLOAD_SHA256SUMS.txt"
 SUMS = "SHA256SUMS.txt"
 META = "PLATFORM.json"
 RELEASE = "RELEASE.json"
@@ -70,7 +74,7 @@ def base(platform, version, source):
 def layout(platform, version, source):
     name = base(platform, version, source)
     files = {
-        "macOS-universal": [name + ".dmg", EXECUTABLE_SUM],
+        MAC: [name + ".dmg", EXECUTABLE_SUM],
         "Windows-x64": [name + "-setup.exe", name + "-portable.exe"],
         "Linux-x64": [name + ".AppImage", name + ".deb", name + ".rpm"],
     }[platform]
@@ -141,7 +145,7 @@ def archive_entries(z):
 def verify_zip(directory, platform, archive_name, files):
     with zipfile.ZipFile(directory / archive_name) as z:
         entries = archive_entries(z)
-        if platform == "macOS-universal":
+        if platform == MAC:
             require(EXECUTABLE in entries, "ZIP has no app executable")
             require(all(n.startswith("OfferSteps.app/") or n.startswith("__MACOSX/OfferSteps.app/") for n in entries),
                     "Unexpected file in macOS ZIP")
@@ -191,7 +195,7 @@ def verify_app(app, version):
     require(meta["CFBundleIdentifier"] == "com.theandreyzakharov.offersteps", "Not production app")
     require(meta["CFBundleShortVersionString"] == version, "App version mismatch")
     binary = app / "Contents/MacOS/offersteps"
-    require(set(output("lipo", "-archs", str(binary)).split()) == {"arm64", "x86_64"}, "Not a universal Mac binary")
+    require(set(output("lipo", "-archs", str(binary)).split()) == {"arm64"}, "Not an Apple silicon Mac binary")
     run("codesign", "--verify", "--deep", "--strict", str(app))
     signature = run("codesign", "--display", "--verbose=4", str(app), stderr=subprocess.PIPE, text=True)
     require("Signature=adhoc" in signature.stderr.splitlines(), "Expected ad hoc signing")
@@ -217,16 +221,16 @@ def collect(platform, directory):
     require(not directory.exists() and not directory.is_symlink(), "Output already exists")
     directory.mkdir(parents=True)
     target = ROOT / "src-tauri/target"
-    if platform == "macOS-universal":
-        bundle = target / "universal-apple-darwin/release/bundle"
+    if platform == MAC:
+        bundle = target / "release/bundle"
         app = bundle / "macos/OfferSteps.app"
         binary_sha = verify_app(app, version)
-        (directory / EXECUTABLE_SUM).write_text(f"{binary_sha}  {EXECUTABLE}\n", encoding="ascii", newline="\n")
+        (directory / EXECUTABLE_SUM).write_bytes(f"{binary_sha}  {EXECUTABLE}\n".encode("ascii"))
         dmg = directory / files[0]
-        shutil.copy2(exact_file(bundle / "dmg", "*.dmg"), dmg)
+        shutil.copy2(exact_file(bundle / "dmg", f"OfferSteps_{version}_aarch64.dmg"), dmg)
         run("hdiutil", "verify", str(dmg))
         run("ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", str(app), str(directory / archive_name))
-        with tempfile.TemporaryDirectory(prefix="offersteps-verify-") as scratch:
+        with tempfile.TemporaryDirectory(dir=directory.parent, prefix=".verify-") as scratch:
             unpack = Path(scratch) / "archive"
             run("ditto", "-x", "-k", str(directory / archive_name), str(unpack))
             require(verify_app(unpack / "OfferSteps.app", version) == binary_sha, "Extracted app differs")
@@ -266,47 +270,83 @@ def collect(platform, directory):
     print(f"Verified {platform}: {directory}")
 
 
-def release_metadata(version, source):
+def release_metadata(version, source, platforms=PLATFORMS):
     identity(version, source)
-    return {"version": version, "source": source, "platforms": list(PLATFORMS)}
+    return {"version": version, "source": source, "platforms": list(platforms)}
 
 
-def collect_set(directory):
+def payload_names(directory, version, source, platforms):
+    names = [RELEASE]
+    for platform in platforms:
+        names += verify_platform(directory / platform, platform, version, source)
+    return names
+
+
+def complete_name(version, source):
+    return f"OfferSteps-{version}-all-platforms-{source[:12]}.zip"
+
+
+def assemble_remote(directory):
     version, source = current()
-    require({p.name for p in directory.iterdir()} == set(PLATFORMS), "Expected exactly three platform artifacts")
-    for platform in PLATFORMS:
-        verify_platform(directory / platform, platform, version, source)
-    (directory / RELEASE).write_bytes(json_bytes(release_metadata(version, source)))
-    names = [RELEASE]
-    for platform in PLATFORMS:
-        names += verify_platform(directory / platform, platform, version, source)
+    require({p.name for p in directory.iterdir()} == set(REMOTE), "Expected exactly Windows and Linux artifacts")
+    (directory / RELEASE).write_bytes(json_bytes(release_metadata(version, source, REMOTE)))
+    names = payload_names(directory, version, source, REMOTE)
     (directory / SUMS).write_bytes(manifest(directory, names))
-    verify_set(directory, version, source)
-    print(f"Verified complete three-platform release: {source}")
+    verify_set(directory, version, source, REMOTE)
+    print(f"Verified Windows and Linux for {source}")
 
 
-def verify_set(directory, version, source):
+def verify_set(directory, version, source, platforms=PLATFORMS):
     require(directory.is_dir() and not directory.is_symlink(), "Not a release folder")
-    require({p.name for p in directory.iterdir()} == {*PLATFORMS, RELEASE, SUMS}, "Incomplete release")
-    for name in (RELEASE, SUMS):
+    extras = {PAYLOAD_SUMS, complete_name(version, source)} if platforms == PLATFORMS else set()
+    require({p.name for p in directory.iterdir()} == {*platforms, RELEASE, SUMS, *extras}, "Incomplete release")
+    for name in (RELEASE, SUMS, *extras):
         require((directory / name).is_file() and not (directory / name).is_symlink(), "Invalid set metadata")
-    require((directory / RELEASE).read_bytes() == json_bytes(release_metadata(version, source)),
+    require((directory / RELEASE).read_bytes() == json_bytes(release_metadata(version, source, platforms)),
             "Mixed release provenance")
-    names = [RELEASE]
-    for platform in PLATFORMS:
-        names += verify_platform(directory / platform, platform, version, source)
+    names = payload_names(directory, version, source, platforms)
+    if platforms == PLATFORMS:
+        require((directory / PAYLOAD_SUMS).read_bytes() == manifest(directory, names), "Payload checksum mismatch")
+        names.append(PAYLOAD_SUMS)
+        archive = complete_name(version, source)
+        with zipfile.ZipFile(directory / archive) as z:
+            entries = archive_entries(z)
+            require(set(entries) == set(names), "Combined archive has unexpected contents")
+            for name in names:
+                with z.open(entries[name]) as stream:
+                    require(hash_stream(stream) == digest(directory / name), f"Combined archive mismatch: {name}")
+        names.append(archive)
     require((directory / SUMS).read_bytes() == manifest(directory, names), "Aggregate checksum mismatch")
 
 
-def extract_set(archive, destination, source):
+def assemble_hybrid(directory, mac, version, source):
+    verify_set(directory, version, source, REMOTE)
+    verify_platform(mac, MAC, version, source)
+    shutil.copytree(mac, directory / MAC)
+    (directory / RELEASE).write_bytes(json_bytes(release_metadata(version, source)))
+    names = payload_names(directory, version, source, PLATFORMS)
+    (directory / PAYLOAD_SUMS).write_bytes(manifest(directory, names))
+    names.append(PAYLOAD_SUMS)
+    archive = complete_name(version, source)
+    # Payloads already contain compressed installers and ZIPs. Store them
+    # unchanged; include an internal manifest and hash the entire final ZIP
+    # separately in the outer manifest, avoiding a self-referential checksum.
+    with zipfile.ZipFile(directory / archive, "w", zipfile.ZIP_STORED) as z:
+        for name in sorted(names):
+            z.write(directory / name, name)
+    names.append(archive)
+    (directory / SUMS).write_bytes(manifest(directory, names))
+    verify_set(directory, version, source)
+
+
+def extract_remote(archive, destination, version, source):
     with zipfile.ZipFile(archive) as z:
         entries = archive_entries(z)
-        require(RELEASE in entries and entries[RELEASE].file_size < 4096, "Missing release metadata")
+        require(RELEASE in entries and entries[RELEASE].file_size < 4096, "Missing remote metadata")
         meta = json.loads(z.read(entries[RELEASE]))
-        version, source = identity(meta["version"], source)
-        require(meta == release_metadata(version, source), "Downloaded artifact is for another release")
+        require(meta == release_metadata(version, source, REMOTE), "Downloaded artifact is for another release")
         names = {RELEASE, SUMS}
-        for platform in PLATFORMS:
+        for platform in REMOTE:
             archive_name, files = layout(platform, version, source)
             names.update(f"{platform}/{n}" for n in [archive_name, *files, META, SUMS])
         require(set(entries) == names, "Unexpected or missing artifact files")
@@ -315,63 +355,145 @@ def extract_set(archive, destination, source):
             path.parent.mkdir(parents=True, exist_ok=True)
             with z.open(entries[name]) as stream, path.open("xb") as dest:
                 shutil.copyfileobj(stream, dest)
-    verify_set(destination, version, source)
-    return version
+    verify_set(destination, version, source, REMOTE)
 
 
-def fetch(run_id):
-    require(sys.platform == "darwin", "Local release pointer is supported on macOS")
-    require(re.fullmatch(r"[1-9][0-9]*", run_id) is not None, "Provide a numeric workflow run ID")
-    info = github(f"repos/{REPO}/actions/runs/{run_id}")
-    source = info["head_sha"]
-    require(info["conclusion"] == "success" and info["status"] == "completed"
-            and info["path"] == f".github/workflows/{WORKFLOW}"
-            and info["head_repository"]["full_name"] == REPO, "Not a successful OfferSteps packaging run")
-    artifact_name = f"OfferSteps-all-platforms-{source}"
-    artifacts = github(f"repos/{REPO}/actions/runs/{run_id}/artifacts?name={artifact_name}&per_page=100")["artifacts"]
-    matches = [a for a in artifacts if a["name"] == artifact_name and not a["expired"]]
-    require(len(matches) == 1 and matches[0]["size_in_bytes"] <= MAX_TOTAL, "Expected one complete, unexpired artifact")
+def clean_source(version, source):
+    require(current() == (version, source), "Source commit changed")
+    require(not output("git", "-C", str(ROOT), "status", "--porcelain"), "Commit source changes first")
+
+
+def local_arm_mac():
+    require(sys.platform == "darwin" and os.uname().machine == "arm64",
+            "Local macOS releases require an Apple silicon process (arm64)")
+
+
+@contextmanager
+def release_lock():
+    local_arm_mac()
     releases = ROOT / "releases"
     builds = releases / "builds"
-    latest = releases / "latest"
     require(not releases.is_symlink() and not builds.is_symlink(), "Unexpected release directory link")
     builds.mkdir(parents=True, exist_ok=True)
     lock = releases / ".publish.lock"
     lock.mkdir(mode=0o700)
     try:
-        with tempfile.TemporaryDirectory(dir=builds, prefix=".download-") as scratch:
-            scratch = Path(scratch)
+        yield releases, builds
+    finally:
+        lock.rmdir()
+
+
+def publish(payload, generation, pointer_path, scratch):
+    require(not generation.exists() and not generation.is_symlink(), "Generation already exists")
+    require(not pointer_path.exists() or pointer_path.is_symlink(), "Refusing to replace user directory")
+    if pointer_path.is_symlink():
+        require(os.readlink(pointer_path).startswith("builds/OfferSteps-"), "Unexpected latest link")
+    payload.rename(generation)
+    pointer = scratch / "pointer"
+    pointer.symlink_to(f"builds/{generation.name}", target_is_directory=True)
+    os.replace(pointer, pointer_path)
+
+
+def build_mac(version, source):
+    local_arm_mac()
+    clean_source(version, source)
+    with release_lock() as (releases, builds):
+        with tempfile.TemporaryDirectory(dir=builds, prefix=".macos-") as temp:
+            scratch = Path(temp)
+            environment = os.environ.copy()
+            for key in ("TAURI_CONFIG", "TAURI_BUNDLER_DMG_IGNORE_CI", "CARGO_TARGET_DIR", "CARGO_BUILD_TARGET",
+                        "GITHUB_SHA"):
+                environment.pop(key, None)
+            environment["CI"] = "true"
+            run("npm", "run", "tauri", "--", "build", "--ci", "--bundles", "app,dmg", "--", "--locked",
+                cwd=ROOT, env=environment)
+            clean_source(version, source)
+            payload = scratch / "macos"
+            collect(MAC, payload)
+            clean_source(version, source)
+            generation = builds / f"{base(MAC, version, source)}-{scratch.name.split('-')[-1]}"
+            publish(payload, generation, releases / "latest-macos", scratch)
+            print(f"Verified local Apple silicon release: {releases / 'latest-macos'}", flush=True)
+            return generation
+
+
+def matching_mac(version, source):
+    latest = ROOT / "releases/latest-macos"
+    builds = ROOT / "releases/builds"
+    require(not builds.is_symlink(), "Unexpected release directory link")
+    if latest.is_symlink():
+        target = os.readlink(latest)
+        require(target.startswith("builds/OfferSteps-"), "Unexpected latest-macos link")
+        directory = latest.resolve()
+        if directory.parent == builds.resolve() and directory.name.startswith(base(MAC, version, source) + "-"):
+            try:
+                verify_platform(directory, MAC, version, source)
+                return directory
+            except (ValueError, OSError):
+                pass
+    if builds.exists():
+        for directory in sorted(builds.glob(base(MAC, version, source) + "-*")):
+            try:
+                verify_platform(directory, MAC, version, source)
+                return directory
+            except (ValueError, OSError):
+                continue
+    return build_mac(version, source)
+
+
+def fetch(run_id):
+    local_arm_mac()
+    require(re.fullmatch(r"[1-9][0-9]*", run_id) is not None, "Provide a numeric workflow run ID")
+    info = github(f"repos/{REPO}/actions/runs/{run_id}")
+    source = info["head_sha"]
+    require(info["path"] == f".github/workflows/{WORKFLOW}"
+            and info["head_repository"]["full_name"] == REPO, "Not an OfferSteps packaging run")
+    version = current()[0]
+    clean_source(version, source)
+    if info["status"] != "completed":
+        matching_mac(version, source)
+        run("gh", "run", "watch", run_id, "--repo", REPO, "--interval", "30", "--exit-status", "--compact")
+        info = github(f"repos/{REPO}/actions/runs/{run_id}")
+    require(info["head_sha"] == source and info["conclusion"] == "success" and info["status"] == "completed",
+            "Windows/Linux workflow did not succeed")
+    artifact_name = f"OfferSteps-windows-linux-{source}"
+    artifacts = github(f"repos/{REPO}/actions/runs/{run_id}/artifacts?name={artifact_name}&per_page=100")["artifacts"]
+    matches = [a for a in artifacts if a["name"] == artifact_name and not a["expired"]]
+    require(len(matches) == 1 and matches[0]["size_in_bytes"] <= MAX_TOTAL, "Expected one complete, unexpired remote artifact")
+    mac = matching_mac(version, source)
+    with release_lock() as (releases, builds):
+        with tempfile.TemporaryDirectory(dir=builds, prefix=".download-") as temp:
+            scratch = Path(temp)
             archive = scratch / "artifact.zip"
             with archive.open("wb") as stream:
                 run("gh", "api", f"repos/{REPO}/actions/artifacts/{matches[0]['id']}/zip", stdout=stream)
             require(archive.stat().st_size <= MAX_TOTAL, "Downloaded archive exceeds size limit")
             payload = scratch / "release"
             payload.mkdir()
-            version = extract_set(archive, payload, source)
+            extract_remote(archive, payload, version, source)
+            assemble_hybrid(payload, mac, version, source)
+            clean_source(version, source)
             generation = builds / f"OfferSteps-{version}-all-{source[:12]}-run{run_id}-{scratch.name.split('-')[-1]}"
-            require(not generation.exists() and not generation.is_symlink(), "Generation already exists")
-            require(not latest.exists() or latest.is_symlink(), "Refusing to replace user directory")
-            if latest.is_symlink():
-                require(os.readlink(latest).startswith("builds/OfferSteps-"), "Unexpected latest link")
-            payload.rename(generation)
-            pointer = scratch / "latest"
-            pointer.symlink_to(f"builds/{generation.name}", target_is_directory=True)
-            os.replace(pointer, latest)
-            print(f"Verified and published locally: {latest}")
-    finally:
-        lock.rmdir()
+            publish(payload, generation, releases / "latest", scratch)
+            print(f"Verified and published all three platforms locally: {releases / 'latest'}")
 
 
 def start():
-    _, source = current()
+    local_arm_mac()
+    version, source = current()
+    clean_source(version, source)
     require(output("git", "-C", str(ROOT), "branch", "--show-current") == "main", "Use main")
-    require(not output("git", "-C", str(ROOT), "status", "--porcelain"), "Commit changes first")
     info = github(f"repos/{REPO}")
     require(info["visibility"] == "public", "Refusing a potentially billed private-repository build")
     remote = output("git", "-C", str(ROOT), "ls-remote", "--exit-code", "origin", "refs/heads/main").split()[0]
     require(remote == source, "Push the current main first")
-    run("gh", "workflow", "run", WORKFLOW, "--repo", REPO, "--ref", "main", "-f", f"expected_commit={source}")
-    print(f"Follow the run at https://github.com/{REPO}/actions/workflows/{WORKFLOW}")
+    result = output("gh", "workflow", "run", WORKFLOW, "--repo", REPO, "--ref", "main", "-f", f"expected_commit={source}")
+    match = re.search(r"https://github\.com/TheAndreyZakharov/OfferSteps/actions/runs/([0-9]+)", result)
+    require(match is not None, f"Workflow dispatched; find its numeric run ID in Actions and resume with release:fetch. {result}")
+    run_id = match.group(1)
+    print(f"Windows/Linux workflow: {match.group(0)}\nResume with npm run release:fetch -- {run_id}", flush=True)
+    matching_mac(version, source)
+    fetch(run_id)
 
 
 def main():
@@ -379,13 +501,15 @@ def main():
     if len(args) == 3 and args[0] == "collect":
         collect(args[1], Path(args[2]).resolve())
     elif len(args) == 2 and args[0] == "aggregate":
-        collect_set(Path(args[1]).resolve())
+        assemble_remote(Path(args[1]).resolve())
+    elif args == ["macos"]:
+        build_mac(*current())
     elif args == ["start"]:
         start()
     elif len(args) == 2 and args[0] == "fetch":
         fetch(args[1])
     else:
-        raise ValueError("Use collect PLATFORM DIRECTORY, aggregate DIRECTORY, start, or fetch RUN_ID")
+        raise ValueError("Use collect PLATFORM DIRECTORY, aggregate DIRECTORY, macos, start, or fetch RUN_ID")
 
 
 if __name__ == "__main__":

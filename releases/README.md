@@ -1,69 +1,77 @@
 # Desktop releases
 
-## Build all three systems together
+## Build the complete release from an Apple silicon Mac
 
-Push the desired source commit to main. From the repository root, run
-`npm run release:all` (requires Python 3 and authenticated GitHub CLI), or
-open GitHub → Actions → **Desktop packages** → **Run workflow**. Standard
-native GitHub-hosted runners build the same commit in parallel:
+After pushing the desired source commit to main, run:
+
+```sh
+npm run release:all
+```
+
+Requires Node/npm, Rust, the local macOS Tauri prerequisites, Python 3 and
+authenticated GitHub CLI. The command builds macOS on this Mac and dispatches
+only Windows and Linux to standard GitHub-hosted native runners. Both use
+the exact same clean source commit:
 
 | Platform | ZIP contents | Separate packages |
 | --- | --- | --- |
-| macOS universal | OfferSteps.app (Apple silicon + Intel) | DMG |
-| Windows x64 | NSIS installer and portable EXE | Both EXEs |
-| Linux x64 | AppImage, DEB and RPM | All three packages |
+| macOS arm64 (local) | OfferSteps.app | DMG |
+| Windows x64 (GitHub) | NSIS installer and portable EXE | Both EXEs |
+| Linux x64 (GitHub) | AppImage, DEB and RPM | All three packages |
 
-Every platform publishes a versioned archive, native packages, SHA-256
-manifest and full source commit. The macOS archive also has the separate
-main-executable checksum. A final job accepts only all three complete,
-verified artifacts of the same version and commit. Download the final
-**OfferSteps-all-platforms-…** artifact from the successful workflow run.
-The workflow only uploads temporary Actions artifacts (7 days), never
-creates a public GitHub Release or tag.
+Intel Macs are not a release target. No GitHub macOS runner is used.
+The command prints the workflow URL/run ID before the local build, waits for
+both remote jobs, downloads their verified artifact, combines it with the
+matching signed local app, and updates `releases/latest/` atomically.
 
-Run the following on the Mac, using the numeric run ID from the Actions
-run URL, to put the full verified set in this project's release folder:
+If interrupted, resume the same run after returning to its original clean
+commit (without rewriting history):
 
 ```sh
 npm run release:fetch -- RUN_ID
 ```
 
-This downloads and validates the complete artifact before advancing
-`releases/latest/` atomically. Its subfolders are `macOS-universal/`,
-`Windows-x64/` and `Linux-x64/`. `RELEASE.json` records the version and
-full Git SHA. `SHA256SUMS.txt` lists all files in the three platform
-folders, including their individual checksum manifests. On macOS/Linux,
-verify everything from inside this directory:
+It reuses a verified local Mac package of that exact SHA or builds it,
+waits for the successful remote run, and verifies the downloaded ZIP and
+checksums before combining. A failed or canceled run never advances
+`latest`. Actions retains the Windows/Linux artifacts for seven days; it
+never publishes a public GitHub Release or tag.
+
+## Files in the full release
+
+- `macOS-arm64/`, `Windows-x64/`, `Linux-x64/`: versioned platform
+  ZIPs, native packages, each platform's `SHA256SUMS.txt` and source
+  metadata. macOS also includes the main-executable checksum.
+- `OfferSteps-<version>-all-platforms-<sha>.zip`: all three platforms in
+  one archive, with source manifest and internal `PAYLOAD_SHA256SUMS.txt`.
+- `RELEASE.json`: exact source commit, version and platform list.
+- `SHA256SUMS.txt`: outer SHA-256 manifest for every payload file, metadata
+  and the complete ZIP. It does not hash itself.
+
+Verify the downloaded release from inside the latest directory:
 
 ```sh
 cd releases/latest
 shasum -a 256 -c SHA256SUMS.txt
 ```
 
-Each platform folder can be distributed independently with its own
-`SHA256SUMS.txt`. The ZIP has the same packages as the individually
-available downloads. The macOS app is ad hoc signed and not notarized; the
-portable Windows EXE requires an installed WebView2 runtime. Building a
-package is not a claim of runtime compatibility on every operating system.
+After extracting the complete ZIP, verify the extracted contents with
+`shasum -a 256 -c PAYLOAD_SHA256SUMS.txt`. Individual platform folders can
+also be distributed with their own checksum manifest.
 
-## Build just this Mac
-
-For a quick native-only build without GitHub Actions:
+## Mac-only release
 
 ```sh
-npm ci
 npm run release:macos
 ```
 
-The script builds the current Mac architecture from clean committed
-sources. It verifies the signed app, ZIP and disk image, extracts the ZIP
-and checks the main executable hash. It updates `latest-macos/`, not the
-combined `latest/`. Older generations are retained under `builds/`.
-The first (pre-matrix) local release remains accessible in its generation
-folder. A failed or incomplete release never advances the corresponding link.
-Do not build concurrently. If interrupted and `.publish.lock` remains,
-check that no release is running before removing an empty lock directory.
+Builds only the local Apple silicon app, ZIP and DMG; verifies its ad hoc
+signature, archive extraction, executable checksum and disk image; updates
+`latest-macos/` without replacing the complete `latest/`. Older verified
+generations remain under `builds/`. Do not run concurrent local releases.
+If interrupted with `.publish.lock` remaining, confirm that no release is
+running before removing an empty lock directory.
 
-See the [packaging guide](../docs/packaging.md) for platform installation
-details, Gatekeeper and manual builds. Generated packages are ignored by
-Git; publishing a local package as a public GitHub Release remains manual.
+See the [packaging guide](../docs/packaging.md) for platform prerequisites
+and installation details. Artifacts are deliberately ignored by Git.
+Installing the app or publishing a public GitHub Release is a separate step.

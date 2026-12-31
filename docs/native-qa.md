@@ -54,8 +54,8 @@ animation frames. Measure empty first run, persisted reopen, and populated
 10k/100k runs separately. Report warm launches as warm; do not label a
 first launch on an already running Mac as a cold-disk measurement. Report
 WebView memory separately from the main process when attributable. A clean
-Apple silicon run does not establish Intel, older WebKit, Windows or Linux
-compatibility.
+Apple silicon run does not establish older WebKit, Windows or Linux
+compatibility. Intel Mac is outside the release scope.
 
 A release QA build from these sources measured **2.06 s** to the empty table
 on a fresh profile, missing the one-second goal. Reopening a persisted small

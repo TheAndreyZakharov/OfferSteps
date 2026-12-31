@@ -462,7 +462,7 @@ Apple Human Interface Guidelines.
 ### macOS
 
 - Приоритетная платформа разработки.
-- Поддержка Apple Silicon и Intel.
+- Поддержка Apple Silicon (arm64). Intel Mac не входит в план поддержки.
 - Локальная сборка приложения.
 - Использование исключительно Ad Hoc Code Signing.
 - Без Apple Developer Program.

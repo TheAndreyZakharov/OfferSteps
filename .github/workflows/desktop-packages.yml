@@ -25,10 +25,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: macOS-universal
-            os: macos-latest
-            args: --target universal-apple-darwin --bundles app,dmg
-            python: python3
           - name: Windows-x64
             os: windows-2022
             args: --bundles nsis
@@ -66,9 +62,6 @@ jobs:
           rustup update stable --no-self-update
           rustup default stable
           rustup component add rustfmt clippy
-      - name: Add Mac architectures
-        if: runner.os == 'macOS'
-        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - run: npm ci
       - run: npm run build
       - run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
@@ -94,7 +87,7 @@ jobs:
           overwrite: true
 
   aggregate:
-    name: Verify all three platforms
+    name: Verify Windows and Linux
     needs: package
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -110,14 +103,10 @@ jobs:
         with:
           name: Windows-x64
           path: packages/Windows-x64
-      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6.0.0
-        with:
-          name: macOS-universal
-          path: packages/macOS-universal
       - run: python3 -B scripts/desktop-release.py aggregate packages
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: OfferSteps-all-platforms-${{ github.sha }}
+          name: OfferSteps-windows-linux-${{ github.sha }}
           path: packages/
           if-no-files-found: error
           retention-days: 7
