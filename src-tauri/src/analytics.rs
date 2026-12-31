@@ -27,7 +27,7 @@ pub(super) fn calculate(conn: &Connection) -> rusqlite::Result<Metrics> {
         max(status='accepted') AS accepted
       FROM events GROUP BY application_id
     )
-    SELECT count(*),count(*) FILTER(WHERE applied),
+    SELECT count(*),count(*) FILTER(WHERE applied OR a.applied_on!=''),
       count(*) FILTER(WHERE invited),count(*) FILTER(WHERE interviewed),
       count(*) FILTER(WHERE offered),count(*) FILTER(WHERE accepted),
       count(*) FILTER(WHERE a.archived=0 AND a.status='rejected'),
@@ -64,7 +64,8 @@ fn counts_each_process_once_without_imputing_skipped_stages() {
     assert_eq!(calculate(&conn).unwrap().total, 0);
     conn.execute_batch(
         "INSERT INTO applications(company,position,status) VALUES
-      ('A','X','archived'),('B','Y','silent'),('C','Z','rejected'),('D','W','withdrawn');
+      ('A','X','accepted'),('B','Y','silent'),('C','Z','rejected'),('D','W','withdrawn');
+      UPDATE applications SET archived=1 WHERE id=1;
       INSERT INTO events(application_id,status) VALUES
       (1,'interviewed'),(1,'interviewed'),(1,'offer'),(1,'accepted'),(1,'archived'),
       (2,'applied'),(2,'silent'),(3,'rejected'),(4,'withdrawn');",
@@ -84,4 +85,17 @@ fn counts_each_process_once_without_imputing_skipped_stages() {
             silent: 1
         }
     );
+}
+
+#[test]
+fn explicit_date_and_status_count_as_one_submission() {
+    let mut db = Connection::open_in_memory().unwrap();
+    crate::migrate(&mut db).unwrap();
+    db.execute_batch(
+        "INSERT INTO applications(company,position,applied_on)
+        VALUES('A','B','2026-01-01'),('A','C','2026-01-02');
+        INSERT INTO events(application_id,status) VALUES(1,'applied'),(1,'applied');",
+    )
+    .unwrap();
+    assert_eq!(calculate(&db).unwrap().applied, 2);
 }
