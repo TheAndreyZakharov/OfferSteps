@@ -40,11 +40,31 @@ fn check_config(config: &Config, demo: bool) -> Result<(), &'static str> {
     Ok(())
 }
 
-pub(crate) fn validate(config: &Config) -> Result<(), &'static str> {
+// Tauri's generated context currently emits a Vec<u8> for a JSON
+// profileIdentifier, while WindowConfig requires [u8; 16]. Install the
+// fixed typed identifier before any runtime, windows or data paths exist.
+#[allow(deprecated)]
+fn prepare(config: &mut Config, demo: bool) -> Result<(), &'static str> {
+    if demo {
+        if config.identifier != DEV_ID {
+            return Err("OfferSteps build feature and bundle identifier do not match");
+        }
+        let [window] = config.app.windows.as_mut_slice() else {
+            return Err("DEV requires one isolated window");
+        };
+        if window.profile_identifier.is_some() || window.data_store_identifier.is_some() {
+            return Err("DEV WebView identity must not be overridden");
+        }
+        window.profile_identifier = Some(DEV_WEBVIEW);
+    }
+    check_config(config, demo)
+}
+
+pub(crate) fn configure(config: &mut Config) -> Result<(), &'static str> {
     if cfg!(feature = "demo") && !cfg!(target_os = "macos") {
         return Err("OfferSteps DEV supports macOS");
     }
-    check_config(config, cfg!(feature = "demo"))
+    prepare(config, cfg!(feature = "demo"))
 }
 
 pub(crate) fn marker(db: &Connection) -> rusqlite::Result<i32> {
@@ -132,19 +152,27 @@ mod tests {
         let mut prod: Config = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
         let mut demo: Config =
             serde_json::from_str(include_str!("../tauri.demo.conf.json")).unwrap();
-        assert!(check_config(&prod, false).is_ok());
-        assert!(check_config(&prod, true).is_err());
-        assert!(check_config(&demo, true).is_ok());
-        assert!(check_config(&demo, false).is_err());
-        prod.identifier.push_str(".qa");
-        assert!(check_config(&prod, false).is_ok());
-        prod.app.windows[0].profile_identifier = Some(DEV_WEBVIEW);
-        assert!(check_config(&prod, false).is_err());
+        assert!(prepare(&mut prod, false).is_ok());
+        assert!(prod.app.windows[0].profile_identifier.is_none());
+        assert!(prepare(&mut prod, true).is_err());
+        assert!(prepare(&mut demo, false).is_err());
+        assert!(check_config(&demo, true).is_err());
         let mut overridden = demo.clone();
         overridden.app.app_directories_override = Some(
             tauri::utils::config::AppDirectoriesOverride::Root("/not-the-demo-profile".into()),
         );
-        assert!(check_config(&overridden, true).is_err());
+        assert!(prepare(&mut overridden, true).is_err());
+        let mut spoofed = demo.clone();
+        spoofed.app.windows[0].profile_identifier = Some([0; 16]);
+        assert!(prepare(&mut spoofed, true).is_err());
+        assert!(prepare(&mut demo, true).is_ok());
+        assert_eq!(demo.app.windows[0].profile_identifier, Some(DEV_WEBVIEW));
+        assert!(check_config(&demo, true).is_ok());
+        assert!(check_config(&demo, false).is_err());
+        prod.identifier.push_str(".qa");
+        assert!(prepare(&mut prod, false).is_ok());
+        prod.app.windows[0].profile_identifier = Some(DEV_WEBVIEW);
+        assert!(prepare(&mut prod, false).is_err());
         demo.app.windows[0].profile_identifier = None;
         assert!(check_config(&demo, true).is_err());
     }

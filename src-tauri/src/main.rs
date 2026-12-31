@@ -61,8 +61,8 @@ mod transfer;
 mod validation;
 
 fn main() {
-    let context = tauri::generate_context!();
-    app_mode::validate(context.config()).expect("Invalid OfferSteps application profile");
+    let mut context = tauri::generate_context!();
+    app_mode::configure(context.config_mut()).expect("Invalid OfferSteps application profile");
     let builder = tauri::Builder::default();
     #[cfg(not(feature = "demo"))]
     let builder = builder.plugin(tauri_plugin_notification::init());
