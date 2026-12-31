@@ -258,3 +258,22 @@ mod tests {
         assert!(list(&db, false, 0).unwrap().is_empty());
     }
 }
+
+#[test]
+fn moving_interview_into_past_removes_obsolete_future_alert() {
+    let mut db = Connection::open_in_memory().unwrap();
+    crate::migrate(&mut db).unwrap();
+    db.execute_batch(
+        r#"INSERT INTO applications(company,position) VALUES('A','Role');
+         INSERT INTO stage_versions(application_id,snapshot) VALUES
+         (1,'[{"key":"a","name":"HR","scheduled":"2099-07-01T13:00","state":"scheduled"}]');"#,
+    )
+    .unwrap();
+    assert_eq!(list(&db, false, 0).unwrap().len(), 1);
+    db.execute_batch(
+        r#"INSERT INTO stage_versions(application_id,snapshot) VALUES
+         (1,'[{"key":"a","name":"HR","scheduled":"2001-07-01T13:00","state":"scheduled"}]');"#,
+    )
+    .unwrap();
+    assert!(list(&db, false, 0).unwrap().is_empty());
+}

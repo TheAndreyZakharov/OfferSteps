@@ -16,6 +16,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("007_offers.sql"),
     include_str!("008_timeline.sql"),
     include_str!("009_reminders.sql"),
+    include_str!("010_rescheduling.sql"),
 ];
 
 fn migrate(db: &mut Connection) -> rusqlite::Result<()> {
