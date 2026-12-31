@@ -3,6 +3,7 @@ import ctypes
 import importlib.util
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -26,6 +27,13 @@ def metadata(version, source):
             "source": source, "purpose": "synthetic-development", "schema": 1}
 
 
+def verify_minimum_os(info):
+    minimum = info.get("LSMinimumSystemVersion")
+    release.require(isinstance(minimum, str) and re.fullmatch(r"[0-9]+(?:\.[0-9]+){0,3}", minimum)
+                    and int(minimum.split(".")[0]) >= 14,
+                    "DEV requires macOS 14 or later in its signed Info.plist")
+
+
 def verify_dev(app, expected=None):
     release.require(app.is_dir() and not app.is_symlink(), "Not a real DEV application bundle")
     plist = app / "Contents/Info.plist"
@@ -33,6 +41,7 @@ def verify_dev(app, expected=None):
         info = release.plistlib.load(stream)
     release.require(info["CFBundleIdentifier"] == IDENTIFIER and info["CFBundleName"] == PRODUCT,
                     "Not an OfferSteps DEV bundle")
+    verify_minimum_os(info)
     marker = app / "Contents/Resources" / MARKER
     release.require(marker.is_file() and not marker.is_symlink(), "Missing signed DEV provenance; refusing replacement")
     provenance = json.loads(marker.read_text(encoding="utf-8"))

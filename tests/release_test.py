@@ -231,6 +231,10 @@ class DevBuildTests(unittest.TestCase):
         meta = dev.metadata(VERSION, SOURCE)
         self.assertEqual(meta["identifier"], "com.theandreyzakharov.offersteps.dev")
         self.assertEqual(meta["feature"], "demo")
+        dev.verify_minimum_os({"LSMinimumSystemVersion": "14.0"})
+        for bad in ("13.6", "14.oh", None):
+            with self.assertRaises(ValueError):
+                dev.verify_minimum_os({"LSMinimumSystemVersion": bad})
         with self.assertRaises(ValueError):
             dev.metadata(VERSION, SOURCE[:12])
 
