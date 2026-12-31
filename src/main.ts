@@ -17,6 +17,11 @@ document.body.innerHTML = `
 <small>● &nbsp; Данные на устройстве</small></aside>
 <main>
 <header><h1></h1><button class="primary" id="add">＋ Вакансия</button></header>
+<div class="tools">
+<input id="search" type="search" placeholder="Поиск по вакансиям и заметкам" aria-label="Поиск">
+<select id="filter" aria-label="Статус"><option value="">Все статусы</option></select>
+<select id="sort" aria-label="Сортировка"><option value="newest">Сначала новые</option><option value="oldest">Сначала старые</option><option value="company">По компании</option><option value="position">По должности</option></select>
+</div>
 <section></section>
 <footer><button id="prev">← Назад</button><span></span><button id="next">Далее →</button></footer>
 </main>
@@ -37,6 +42,20 @@ const company = el<HTMLInputElement>('#company')
 const position = el<HTMLInputElement>('#position')
 const notes = el<HTMLTextAreaElement>('#notes')
 for(const [key,value] of Object.entries(stages)) status.add(new Option(value,key))
+const filter=el<HTMLSelectElement>('#filter')
+const sort=el<HTMLSelectElement>('#sort')
+const search=el<HTMLInputElement>('#search')
+for(const [key,value] of Object.entries(stages)) if(key!=='archived') filter.add(new Option(value,key))
+let timer=0
+function refresh(){
+  offset=0
+  void load()
+}
+filter.onchange=sort.onchange=refresh
+search.oninput=()=>{
+  clearTimeout(timer)
+  timer=window.setTimeout(refresh,160)
+}
 let archived=false, offset=0, request=0
 let current:number|null=null
 function edit(item:Item={id:null,company:'',position:'',status:'saved',notes:''}){
@@ -67,14 +86,23 @@ async function load(){
   button('archive').ariaPressed=String(archived)
   const panel=el('section')
   try{
-    const rows=await invoke<Item[]>('list',{offset,archived})
+    filter.hidden=archived
+    const {items:rows,total}=await invoke<{items:Item[],total:number}>('list',{filter:{
+      offset,archived,status:archived?'':filter.value,query:search.value,sort:sort.value
+    }})
     if(seq!==request)return
-    if(!rows.length && offset){offset-=100;void load();return}
-    el('main footer').hidden=!offset && rows.length<100
+    el('h1').textContent+=' · '+total
+    if(!rows.length && offset){offset=Math.max(0,Math.floor((total-1)/100)*100);void load();return}
+    el('main footer').hidden=total<=100
     el('main footer span').textContent=String(offset/100+1)
     button('prev').disabled=!offset
-    button('next').disabled=rows.length<100
+    button('next').disabled=offset+rows.length>=total
     if(!rows.length){
+      if(search.value.trim()||(!archived&&filter.value)){
+        panel.innerHTML='<article>Ничего не найдено<p><button>Сбросить фильтры</button></p></article>'
+        el('article button').onclick=()=>{search.value=filter.value='';refresh()}
+        return
+      }
       panel.innerHTML=archived?'<article>Архив пуст</article>':'<article><h2>Добавьте первую вакансию</h2>Для начала достаточно компании и должности.<p><button>Добавить вакансию</button></p></article>'
       if(!archived) el('article button').onclick=()=>edit()
       return
@@ -109,7 +137,7 @@ async function update(deleting:boolean){
     if(deleting)await invoke('remove',{id:current})
     else{
       await invoke('save',{item:{id:current,company:company.value,position:position.value,status:status.value,notes:notes.value}})
-      if(!current || archived!==(status.value==='archived'))offset=0
+      if(!current || archived!==(status.value==='archived')){offset=0;search.value=filter.value=''}
       archived=status.value==='archived'
     }
     modal.close()

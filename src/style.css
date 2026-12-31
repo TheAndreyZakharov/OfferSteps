@@ -55,3 +55,7 @@ form .primary {margin-left:auto}
   @keyframes enter {from{opacity:0;transform:translateY(5px)}}
 }
 @media(prefers-reduced-motion:reduce){button{transition:none}button:active{transform:none}}
+.tools {display:flex;gap:10px;margin-top:20px}
+.tools select {width:auto;max-width:31%}
+.tools input {min-width:0}
+.tools+section {margin-top:14px}

@@ -19,11 +19,50 @@ fn with_db<T>(
     f(&mut conn).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
-pub fn list(db: State<Database>, offset: u32, archived: bool) -> Result<Vec<Application>, String> {
-    with_db(db, |conn| {
-        let mut stmt=conn.prepare("SELECT id,company,position,status,notes FROM applications WHERE (status='archived')=? ORDER BY id DESC LIMIT 100 OFFSET ?")?;
-        let rows = stmt.query_map(params![archived, offset], |r| {
+#[derive(Deserialize)]
+pub struct Filter {
+    archived: bool,
+    offset: u32,
+    query: String,
+    status: String,
+    sort: String,
+}
+
+#[derive(Serialize)]
+pub struct Page {
+    items: Vec<Application>,
+    total: i64,
+}
+
+fn page(conn: &Connection, filter: Filter) -> rusqlite::Result<Page> {
+    conn.create_scalar_function(
+        "fold",
+        1,
+        rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC
+            | rusqlite::functions::FunctionFlags::SQLITE_UTF8,
+        |ctx| Ok(ctx.get::<String>(0)?.to_lowercase()),
+    )?;
+    let order = match filter.sort.as_str() {
+        "company" => "fold(company),id DESC",
+        "position" => "fold(position),id DESC",
+        "oldest" => "id ASC",
+        _ => "id DESC",
+    };
+    let predicate = "(status='archived')=?1 AND (?2='' OR status=?2)
+      AND (?3='' OR instr(fold(company || char(10) || position || char(10) || notes),?3)>0)";
+    let query = filter.query.trim().to_lowercase();
+    let total = conn.query_row(
+        &format!("SELECT count(*) FROM applications WHERE {predicate}"),
+        params![filter.archived, filter.status, query],
+        |r| r.get(0),
+    )?;
+    let mut stmt = conn.prepare(&format!(
+        "SELECT id,company,position,status,notes FROM applications
+        WHERE {predicate} ORDER BY {order} LIMIT 100 OFFSET ?4"
+    ))?;
+    let rows = stmt.query_map(
+        params![filter.archived, filter.status, query, filter.offset],
+        |r| {
             Ok(Application {
                 id: r.get(0)?,
                 company: r.get(1)?,
@@ -31,9 +70,44 @@ pub fn list(db: State<Database>, offset: u32, archived: bool) -> Result<Vec<Appl
                 status: r.get(3)?,
                 notes: r.get(4)?,
             })
-        })?;
-        rows.collect()
+        },
+    )?;
+    Ok(Page {
+        items: rows.collect::<rusqlite::Result<_>>()?,
+        total,
     })
+}
+
+#[tauri::command]
+pub async fn list(db: State<'_, Database>, filter: Filter) -> Result<Page, String> {
+    with_db(db, |conn| page(conn, filter))
+}
+
+#[test]
+fn search_filters_before_pagination() {
+    let db = Connection::open_in_memory().unwrap();
+    let mut db = db;
+    super::migrate(&mut db).unwrap();
+    db.execute(
+        "INSERT INTO applications(company,position) VALUES('Ёлка','Инженер')",
+        [],
+    )
+    .unwrap();
+    db.execute_batch(
+        "WITH RECURSIVE nums(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM nums WHERE n<101)
+      INSERT INTO applications(company,position) SELECT 'A','B' FROM nums;",
+    )
+    .unwrap();
+    let filter = |offset, q: &str| Filter {
+        archived: false,
+        offset,
+        query: q.into(),
+        status: "saved".into(),
+        sort: "newest".into(),
+    };
+    assert_eq!(page(&db, filter(0, "ёлКА")).unwrap().total, 1);
+    assert_eq!(page(&db, filter(100, "")).unwrap().items.len(), 2);
+    assert_eq!(page(&db, filter(0, "%")).unwrap().total, 0);
 }
 
 fn write(conn: &mut Connection, item: Application) -> rusqlite::Result<i64> {
