@@ -19,6 +19,10 @@ try {
   await page.addInitScript(()=>{
     let saved
     window.__TAURI_INTERNALS__={invoke:async(command,args)=>{
+      if(command==='board')return Object.fromEntries(args.limits.map(lane=>{
+        const items=lane.states.includes(saved.item.status)?[saved.item]:[]
+        return [lane.states[0],{items,total:items.length}]
+      }))
       if(command==='dashboard')return {
         activity:Array.from({length:14},(_,i)=>['2026-12-'+(18+i),i%5]),
         active:8,awaiting:2,offers:1,
@@ -175,6 +179,18 @@ try {
   await page.waitForSelector('button.step')
   assert.equal(await page.locator('.period input').first().inputValue(),'2026-12-31')
   assert.equal(await page.locator('.period input').last().inputValue(),'2026-12-31')
+  await page.setViewportSize({width:1150,height:760})
+  await page.click('#board')
+  await page.locator('.job select').selectOption('saved')
+  const lanes=page.locator('.lane')
+  await lanes.first().locator('.job').waitFor()
+  await lanes.first().locator('.job').dragTo(lanes.nth(1))
+  await lanes.nth(1).locator('.job').waitFor()
+  assert.equal(await page.locator('.job select').inputValue(),'applied')
+  await checkLayout('board')
+  await page.locator('.job button').click()
+  assert.equal(await page.inputValue('#status'),'applied')
+  await page.click('#cancel')
   assert.deepEqual(errors,[])
   console.log('Editor checks passed')
 } finally {

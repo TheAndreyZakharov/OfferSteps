@@ -67,6 +67,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             applications::list,
+            applications::board,
             applications::change_applications,
             dashboard::dashboard,
             backups::backups,

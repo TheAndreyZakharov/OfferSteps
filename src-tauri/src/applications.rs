@@ -139,20 +139,7 @@ fn page(conn: &Connection, filter: Filter) -> rusqlite::Result<Page> {
         )
         .replace("id DESC", "a.id DESC")
         .replace("id ASC", "a.id ASC");
-    let mut stmt = conn.prepare(&format!(
-        "WITH visible AS MATERIALIZED (
-        SELECT id,company,position,status,grade,location,source,resume,rating,recruiter,
-            coalesce(nullif(applied_on,''),submitted_on,'') AS display_date
-        FROM applications WHERE {predicate} ORDER BY {order} LIMIT 100 OFFSET ?4
-    )
-    SELECT a.id,a.company,a.position,a.status,a.grade,a.location,a.source,a.resume,a.rating,a.recruiter,a.display_date,
-        (SELECT count(*) FROM json_each(v.snapshot) WHERE value->>'state'='passed'),
-        coalesce(json_array_length(v.snapshot),0),
-        (SELECT value->>'name' FROM json_each(v.snapshot) WHERE value->>'state' IN ('scheduled','pending') ORDER BY key LIMIT 1)
-    FROM visible a LEFT JOIN stage_versions v ON v.id=(
-       SELECT id FROM stage_versions WHERE application_id=a.id ORDER BY id DESC LIMIT 1
-    ) ORDER BY {page_order}"
-    ))?;
+    let mut stmt = conn.prepare(&summary_query(predicate, order, &page_order, "100", "?4"))?;
     let rows = stmt.query_map(
         params![filter.archived, filter.status, query, filter.offset],
         summary,
@@ -689,4 +676,85 @@ fn summaries_only_include_latest_progress_and_no_private_notes() {
     );
     let payload = serde_json::to_string(&rows).unwrap();
     assert!(!payload.contains("private") && !payload.contains("sensitive"));
+}
+
+fn summary_query(
+    predicate: &str,
+    order: &str,
+    page_order: &str,
+    limit: &str,
+    offset: &str,
+) -> String {
+    format!("WITH visible AS MATERIALIZED (
+        SELECT id,company,position,status,grade,location,source,resume,rating,recruiter,
+            coalesce(nullif(applied_on,''),submitted_on,'') AS display_date
+        FROM applications WHERE {predicate} ORDER BY {order} LIMIT {limit} OFFSET {offset}
+    )
+    SELECT a.id,a.company,a.position,a.status,a.grade,a.location,a.source,a.resume,a.rating,a.recruiter,a.display_date,
+        (SELECT count(*) FROM json_each(v.snapshot) WHERE value->>'state'='passed'),
+        coalesce(json_array_length(v.snapshot),0),
+        (SELECT value->>'name' FROM json_each(v.snapshot) WHERE value->>'state' IN ('scheduled','pending') ORDER BY key LIMIT 1)
+    FROM visible a LEFT JOIN stage_versions v ON v.id=(
+       SELECT id FROM stage_versions WHERE application_id=a.id ORDER BY id DESC LIMIT 1
+    ) ORDER BY {page_order}")
+}
+
+#[derive(Deserialize)]
+pub struct Lane {
+    states: Vec<String>,
+    limit: u32,
+}
+
+fn lane_page(conn: &Connection, lane: &Lane) -> rusqlite::Result<Page> {
+    let states = serde_json::to_string(&lane.states).map_err(|_| rusqlite::Error::InvalidQuery)?;
+    let predicate = "archived=0 AND status IN (SELECT value FROM json_each(?1))";
+    let total = conn.query_row(
+        &format!("SELECT count(*) FROM applications WHERE {predicate}"),
+        [&states],
+        |r| r.get(0),
+    )?;
+    let sql = summary_query(predicate, "id DESC", "a.id DESC", "?2", "0");
+    let mut stmt = conn.prepare_cached(&sql)?;
+    let rows = stmt.query_map(params![states, lane.limit], summary)?;
+    Ok(Page {
+        items: rows.collect::<rusqlite::Result<_>>()?,
+        total,
+    })
+}
+
+#[tauri::command]
+pub async fn board(
+    db: State<'_, Database>,
+    limits: Vec<Lane>,
+) -> Result<std::collections::HashMap<String, Page>, String> {
+    with_db(db, |conn| {
+        limits
+            .iter()
+            .map(|lane| {
+                let key = lane.states.first().ok_or(rusqlite::Error::InvalidQuery)?;
+                Ok((key.clone(), lane_page(conn, lane)?))
+            })
+            .collect()
+    })
+}
+
+#[test]
+fn board_counts_multiple_statuses_before_applying_lane_limit() {
+    let mut db = Connection::open_in_memory().unwrap();
+    crate::migrate(&mut db).unwrap();
+    db.execute_batch(
+        "INSERT INTO applications(company,position,status,archived) VALUES
+      ('A','X','review',0),('B','Y','applied',0),('C','Y','applied',1),('D','Y','saved',0);",
+    )
+    .unwrap();
+    let lane = Lane {
+        states: vec!["applied".into(), "review".into()],
+        limit: 1,
+    };
+    let result = lane_page(&db, &lane).unwrap();
+    assert_eq!(result.total, 2);
+    assert_eq!(result.items.len(), 1);
+    assert_eq!(result.items[0].company, "B");
+    patch(&mut db, &[2], Change::Status("invited".into())).unwrap();
+    assert_eq!(lane_page(&db, &lane).unwrap().total, 1);
 }

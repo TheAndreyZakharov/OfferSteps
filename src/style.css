@@ -166,3 +166,15 @@ button.step:hover {background:var(--soft)}
 .layout input[type=range] {padding:0;margin:0;accent-color:var(--accent)}
 .applications tr>td.group {width:auto;text-align:left;background:var(--soft);font-weight:650;color:var(--accent)}
 .status-cell progress {display:block;width:100%;height:5px;margin:5px 0;accent-color:var(--accent)}
+.board {padding:14px}
+.board [role=status] {font-size:13px;color:var(--muted);margin:0 0 14px}
+.lanes {display:flex;gap:12px;overflow:auto;padding-bottom:12px;scroll-snap-type:x proximity}
+.lane {background:var(--soft);border-radius:12px;padding:10px;flex:0 0 236px;overflow:auto;height:calc(100vh - 220px);scroll-snap-align:start}
+.lane h3 {margin:0 0 8px;padding:5px;font-size:14px;position:sticky;top:-10px;background:var(--soft);z-index:1}
+.lane.target {box-shadow:inset 0 0 0 2px var(--accent);background:var(--tint)}
+.job {padding:12px;background:var(--bg);border:1px solid var(--line);border-radius:10px;margin-bottom:10px;overflow-wrap:anywhere;cursor:grab}
+.job button {text-align:left;background:none;padding:0;color:var(--accent);font-weight:650;max-width:100%;overflow-wrap:anywhere}
+.job button:hover {text-decoration:underline}
+.job small {display:block;margin:6px 0}
+.job select {font-size:12px;margin-top:10px;padding:6px}
+.job.moving {opacity:.55}
