@@ -1,4 +1,5 @@
 import { t, language, setLanguage } from './locale'
+import {insights} from './insights'
 import {noteEditor} from './markdown'
 import { reminders } from './reminders'
 import { timeline } from './timeline'
@@ -270,7 +271,7 @@ button('analytics').onclick=async()=>{
   const seq=showPage('analytics',t("Аналитика"))
   const panel=el('section')
   const overview=elOrCreateOverview()
-  panel.replaceChildren(report.root,overview)
+  panel.replaceChildren(report.root,insights(openApplication),overview)
   await report.refresh()
   function elOrCreateOverview(){
     const details=document.createElement('details')

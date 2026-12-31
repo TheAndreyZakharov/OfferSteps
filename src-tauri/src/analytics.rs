@@ -99,3 +99,6 @@ fn explicit_date_and_status_count_as_one_submission() {
     .unwrap();
     assert_eq!(calculate(&db).unwrap().applied, 2);
 }
+
+#[path = "insights.rs"]
+pub(crate) mod reports;

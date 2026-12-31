@@ -96,6 +96,8 @@ fn main() {
             stages::stages,
             funnel::funnel,
             funnel::funnel_members,
+            analytics::reports::insights,
+            analytics::reports::insight_members,
             analytics::metrics
         ])
         .on_window_event(|window,event|{
