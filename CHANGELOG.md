@@ -24,3 +24,6 @@
 - Added side-by-side offer comparison, including monthly compensation,
   benefits and decision deadlines in the dashboard and calendar.
 - Added a searchable timeline of status changes and interview stage revisions.
+- Added local one-time and recurring reminders, automatic interview and
+  offer alerts, and an optional post-interview follow-up reminder.
+- Added manual reminders to the calendar and dashboard.

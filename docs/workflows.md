@@ -72,3 +72,33 @@ in reverse chronological order. Search by company or role, then click an
 event to open the card. The event time is when the change was recorded.
 The calendar uses the scheduled time instead. Deleting the application
 also removes its history and offer terms.
+
+## Reminders
+
+Choose **Напоминания** to create a personal reminder or use the reminder
+button in a saved, non-archived application to link a task to that card.
+Set the interval in days to zero for a single alert or choose 1–365 days
+for a recurring reminder. Completing a recurring reminder stops the series.
+Reopening a completed task makes it eligible again. Archived applications
+hide linked reminders until restored. Deleting a card deletes linked reminders.
+
+A dated, pending or scheduled stage creates a reminder one hour before the
+event. Changing its time updates the reminder. An undecided offer creates a
+reminder at 09:00 on its deadline. Automatic reminders are managed by editing
+their underlying events or marking the reminder complete. After switching a
+card to the completed interview status in its editor, select the follow-up
+option to prepare a reminder for 24 hours after saving. The reminder can be
+edited before confirming. No email is sent.
+
+The calendar and dashboard list the next occurrence of manual reminders.
+Automatic reminders share the corresponding interview or offer entry.
+All times use the local clock. Missed occurrences of a repeating reminder
+are combined into one alert and the next future occurrence is scheduled.
+
+The scheduler runs inside OfferSteps. On macOS, closing the window hides it
+when there are pending alerts. Reopen from the Dock. Command-Q quits the
+application and stops delivery until the next launch. On Windows and Linux,
+keep the app running. System permissions, sleep and focus modes can delay or
+suppress banners. The system notification contains only the reminder count.
+Check **Напоминания** to see individual tasks. One-time tasks remain listed
+until completed even when the operating system suppresses the banner.
