@@ -59,3 +59,9 @@ form .primary {margin-left:auto}
 .tools select {width:auto;max-width:31%}
 .tools input {min-width:0}
 .tools+section {margin-top:14px}
+.metrics {padding:24px}
+.metrics p {color:var(--muted);max-width:64ch;margin-top:6px}
+.metrics h2:not(:first-child) {margin-top:28px}
+.metrics div {display:grid;grid-template-columns: minmax(175px,32%) 1fr 60px;align-items:center;gap:14px;padding:10px 0}
+.metrics b {text-align:right;font-variant-numeric:tabular-nums}
+.metrics progress {width:100%;accent-color:var(--accent)}

@@ -34,6 +34,7 @@ fn migrate(db: &mut Connection) -> rusqlite::Result<()> {
     tx.commit()
 }
 
+mod analytics;
 mod applications;
 
 fn main() {
@@ -50,7 +51,8 @@ fn main() {
             applications::list,
             applications::save,
             applications::remove,
-            applications::history
+            applications::history,
+            analytics::metrics
         ])
         .run(tauri::generate_context!())
         .expect("Cannot start OfferSteps");

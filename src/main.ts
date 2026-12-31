@@ -1,3 +1,4 @@
+import { analytics } from './analytics'
 import { invoke } from '@tauri-apps/api/core'
 import logo from '../assets/offersteps.svg'
 import './style.css'
@@ -13,7 +14,7 @@ const stages:Record<string,string> = {
 }
 document.body.innerHTML = `
 <aside><strong><img src="${logo}" width="32" alt="">OfferSteps</strong>
-<nav><button id="active">Вакансии</button><button id="archive">Архив</button></nav>
+<nav><button id="active">Вакансии</button><button id="archive">Архив</button><button id="analytics">Аналитика</button></nav>
 <small>● &nbsp; Данные на устройстве</small></aside>
 <main>
 <header><h1></h1><button class="primary" id="add">＋ Вакансия</button></header>
@@ -81,6 +82,8 @@ function edit(item:Item={id:null,company:'',position:'',status:'saved',notes:''}
 }
 async function load(){
   const seq=++request
+  button('analytics').ariaPressed='false'
+  el('.tools').hidden=false
   el('h1').textContent=archived?'Архив':'Вакансии'
   button('active').ariaPressed=String(!archived)
   button('archive').ariaPressed=String(archived)
@@ -122,6 +125,19 @@ async function load(){
       row.onclick=()=>edit(item)
     }
   }catch{panel.textContent='Не удалось загрузить вакансии. Откройте приложение OfferSteps.'}
+}
+button('analytics').onclick=async()=>{
+  clearTimeout(timer)
+  const seq=++request
+  for(const id of ['active','archive','analytics']) button(id).ariaPressed=String(id==='analytics')
+  el('h1').textContent='Аналитика'
+  el('.tools').hidden=el('main footer').hidden=true
+  const panel=el('section')
+  panel.textContent='Загрузка…'
+  try {
+    const view=await analytics()
+    if(seq===request)panel.replaceChildren(view)
+  }catch{if(seq===request)panel.textContent='Не удалось загрузить статистику'}
 }
 button('active').onclick=()=>{archived=false;offset=0;void load()}
 button('archive').onclick=()=>{archived=true;offset=0;void load()}
