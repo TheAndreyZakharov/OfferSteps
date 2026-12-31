@@ -49,6 +49,7 @@ mod funnel;
 mod offers;
 mod reminders;
 mod stages;
+mod storage;
 mod timeline;
 
 fn main() {
@@ -56,8 +57,7 @@ fn main() {
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let dir = app.path().app_local_data_dir()?;
-            std::fs::create_dir_all(&dir)?;
-            let mut db = Connection::open(dir.join("offersteps.sqlite3"))?;
+            let mut db = storage::database(&dir)?;
             migrate(&mut db)?;
             app.manage(Mutex::new(db));
             let state = app.state::<Database>();

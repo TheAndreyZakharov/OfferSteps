@@ -22,8 +22,11 @@ fn file(dir: &Path, timestamp: u64) -> PathBuf {
 
 fn list(dir: &Path) -> Result<Vec<Snapshot>> {
     let mut entries = Vec::new();
-    if !dir.exists() {
-        return Ok(entries);
+    match fs::symlink_metadata(dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(entries),
+        Ok(m) if m.is_dir() => (),
+        Ok(_) => return Err("Invalid backup directory".into()),
+        Err(e) => return Err(e.into()),
     }
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
@@ -58,25 +61,32 @@ fn copy(source: &Connection, target: &mut Connection) -> Result<()> {
 }
 
 fn create(db: &Connection, dir: &Path) -> Result<()> {
-    fs::create_dir_all(dir)?;
+    crate::storage::private_dir(dir)?;
     let mut stamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as u64;
-    while file(dir, stamp).try_exists()? {
-        stamp += 1
-    }
-    let path = file(dir, stamp);
-    let temp = path.with_extension("partial");
-    fs::File::create_new(&temp)?;
+    let (path, temp, handle) = loop {
+        let path = file(dir, stamp);
+        let temp = path.with_extension("partial");
+        if !path.try_exists()? {
+            match crate::storage::create_file(&temp) {
+                Ok(handle) => break (path, temp, handle),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (),
+                Err(e) => return Err(e.into()),
+            }
+        }
+        stamp += 1;
+    };
     let result = (|| -> Result<()> {
         let mut target = Connection::open(&temp)?;
         copy(db, &mut target)?;
         check(&target)?;
         drop(target);
-        fs::rename(&temp, path)?;
+        handle.sync_all()?;
+        // Atomic, non-overwriting publication, including across multiple app instances.
+        fs::hard_link(&temp, path)?;
         Ok(())
     })();
-    if result.is_err() {
-        let _ = fs::remove_file(temp);
-    }
+    drop(handle);
+    let _ = fs::remove_file(temp);
     result
 }
 
@@ -89,26 +99,41 @@ fn check(db: &Connection) -> Result<()> {
 }
 
 fn schema(db: &Connection) -> rusqlite::Result<Vec<String>> {
-    let mut stmt=db.prepare("SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY name")?;
+    let mut stmt=db.prepare("SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL AND substr(name,1,7)!='sqlite_' ORDER BY name")?;
     let rows = stmt.query_map([], |r| r.get(0))?;
     rows.collect()
 }
 
 fn restore(db: &mut Connection, dir: &Path, timestamp: u64) -> Result<()> {
-    let path = file(dir, timestamp);
+    if !fs::symlink_metadata(dir)?.is_dir() {
+        return Err("Invalid backup directory".into());
+    }
+    let path = file(&dir.canonicalize()?, timestamp);
     if !fs::symlink_metadata(&path)?.is_file() {
         return Err("Invalid snapshot".into());
     }
-    let source = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let source = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )?;
     source.pragma_update(None, "trusted_schema", false)?;
     let mut staged = Connection::open("")?;
     copy(&source, &mut staged)?;
     staged.pragma_update(None, "trusted_schema", false)?;
-    check(&staged)?;
     let version: i64 = staged.pragma_query_value(None, "user_version", |r| r.get(0))?;
-    if version < 1 {
-        return Err("Unknown database".into());
+    let version = usize::try_from(version)
+        .ok()
+        .filter(|n| (1..=crate::MIGRATIONS.len()).contains(n))
+        .ok_or("Unsupported snapshot version")?;
+    let template = Connection::open_in_memory()?;
+    for sql in &crate::MIGRATIONS[..version] {
+        template.execute_batch(sql)?;
     }
+    // Compare before running any migrations or queries against restored tables.
+    if schema(&template)? != schema(&staged)? {
+        return Err("Incompatible snapshot".into());
+    }
+    check(&staged)?;
     crate::migrate(&mut staged)?;
     if schema(db)? != schema(&staged)? {
         return Err("Incompatible snapshot".into());
@@ -189,6 +214,55 @@ fn restores_data_and_keeps_a_recovery_point() {
     assert_ne!(recovery, stamp);
     restore(&mut db, &dir, recovery).unwrap();
     assert_eq!(count(&db), 0);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn private_files_and_incompatible_schema_leave_live_data_intact() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!(
+        "offersteps-private-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let mut db = crate::storage::database(&dir).unwrap();
+    crate::migrate(&mut db).unwrap();
+    let backup = dir.join("backups");
+    create(&db, &backup).unwrap();
+    let stamp = list(&backup).unwrap()[0].timestamp;
+    for (path, mode) in [
+        (&dir, 0o700),
+        (&backup, 0o700),
+        (&dir.join("offersteps.sqlite3"), 0o600),
+        (&file(&backup, stamp), 0o600),
+    ] {
+        assert_eq!(
+            fs::metadata(path).unwrap().permissions().mode() & 0o777,
+            mode
+        );
+    }
+    let old = Connection::open(file(&backup, stamp)).unwrap();
+    old.execute("CREATE TABLE unrelated(id INTEGER)", [])
+        .unwrap();
+    drop(old);
+    db.execute(
+        "INSERT INTO applications(company,position) VALUES('Synthetic','Current')",
+        [],
+    )
+    .unwrap();
+    assert!(restore(&mut db, &backup, stamp).is_err());
+    assert_eq!(
+        db.query_row("SELECT position FROM applications", [], |r| r
+            .get::<_, String>(0))
+            .unwrap(),
+        "Current"
+    );
+    assert_eq!(list(&backup).unwrap().len(), 1);
+    drop(db);
     fs::remove_dir_all(dir).unwrap();
 }
 
