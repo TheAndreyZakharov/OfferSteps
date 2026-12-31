@@ -24,6 +24,7 @@ try {
     let company={notes:'',rating:null}
     let saved
     window.__TAURI_INTERNALS__={invoke:async(command,args)=>{
+      if(command==='timeline')return [{application:1,company:'Synthetic',position:'Lead',stages:['HR'],time:1798701000,status:null}]
       if(command==='offers')return offers
       if(command==='save_offer'){offers.find(o=>o.id===args.id).terms=args.terms;return}
       if(command==='companies')return [{name:'Synthetic',count:1,active:1,rating:company.rating}]
@@ -228,6 +229,10 @@ try {
   assert.equal(await page.locator('.comparison tbody tr').count(),8)
   assert.equal(await page.getByText('Second',{exact:true}).count(),0)
   await checkLayout('offers')
+  await page.click('#timeline')
+  await page.getByText('Изменения этапов · HR').click()
+  assert(await page.isVisible('#steps[open]'))
+  await page.click('#cancel')
   assert.deepEqual(errors,[])
   console.log('Editor checks passed')
 } finally {

@@ -14,6 +14,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("005_submission.sql"),
     include_str!("006_companies.sql"),
     include_str!("007_offers.sql"),
+    include_str!("008_timeline.sql"),
 ];
 
 fn migrate(db: &mut Connection) -> rusqlite::Result<()> {
@@ -45,6 +46,7 @@ mod dashboard;
 mod funnel;
 mod offers;
 mod stages;
+mod timeline;
 
 fn main() {
     tauri::Builder::default()
@@ -58,6 +60,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             applications::list,
+            timeline::timeline,
             applications::board,
             applications::change_applications,
             companies::companies,
@@ -102,11 +105,12 @@ fn migration_preserves_existing_records() {
 #[test]
 fn upgrades_first_release_without_losing_history() {
     let mut db = Connection::open_in_memory().unwrap();
-    db.execute_batch("CREATE TABLE applications(id INTEGER PRIMARY KEY,company TEXT,position TEXT,status TEXT,notes TEXT,created_at INTEGER);
-      CREATE TABLE events(application_id INTEGER,status TEXT,created_at INTEGER);
-      INSERT INTO applications VALUES(7,'A','B','saved','keep',1);
-      INSERT INTO events VALUES(7,'saved',1);
-      PRAGMA user_version=1;").unwrap();
+    db.execute_batch(MIGRATIONS[0]).unwrap();
+    db.execute_batch(
+        "INSERT INTO applications VALUES(7,'A','B','saved','keep',1);
+      INSERT INTO events(application_id,status,created_at) VALUES(7,'saved',1);",
+    )
+    .unwrap();
     migrate(&mut db).unwrap();
     assert_eq!(db.query_row("SELECT count(*) FROM applications a JOIN events e ON a.id=e.application_id WHERE notes='keep' AND rating IS NULL AND grade=''",[],|r|r.get::<_,i64>(0)).unwrap(),1);
 }

@@ -203,3 +203,13 @@ aside {overflow-y:auto}
 .comparison th button:last-child {font-size:12px;background:var(--tint);padding:5px 10px}
 .comparison input[type=checkbox] {display:inline;width:auto;margin:0 6px 0 0;accent-color:var(--accent)}
 .offers form b {display:block;margin-top:12px;overflow-wrap:anywhere}
+.timeline {padding:18px}
+.timeline input {margin:0 0 14px}
+.timeline h3 {color:var(--muted);font-size:13px;margin:18px 0 6px}
+.timeline>div button {background:transparent;display:flex;text-align:left;align-items:center;width:100%;padding:0}
+.timeline>div button:hover {background:var(--soft)}
+.timeline time {flex-shrink:0;color:var(--muted);font-size:12px;padding:14px}
+.timeline button div {position:relative;padding:10px 16px;overflow-wrap:anywhere;border-left:1px solid var(--line)}
+.timeline button div::before {content:"";position:absolute;left:-5px;top:calc(50% - 4px);background:var(--accent);width:9px;height:9px;border-radius:50%}
+.timeline button small {display:block;margin:3px 0 0;font-weight:400}
+@media(max-height:620px){aside {padding:14px 12px}strong {margin-bottom:12px}nav button {padding-block:7px;margin-bottom:2px}}
