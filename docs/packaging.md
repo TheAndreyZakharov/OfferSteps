@@ -8,7 +8,9 @@ Run `npm ci` at the repository root.
 
 ## macOS
 
-To package the current Mac architecture:
+Use `npm run release:macos` for the latest verified local ZIP and DMG with
+checksums. See the [releases directory](../releases/). The lower-level build
+and signature checks are:
 
 ```sh
 CI=true npm run tauri -- build --ci --bundles app,dmg -- --locked
