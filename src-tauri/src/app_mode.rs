@@ -20,17 +20,20 @@ fn check_config(config: &Config, demo: bool) -> Result<(), &'static str> {
         let [window] = config.app.windows.as_slice() else {
             return Err("DEV requires one isolated window");
         };
-        if config.product_name.as_deref() != Some(DEV_NAME)
-            || config.app.app_directories_override.is_some()
-            || window.label != "main"
-            || window.title != DEV_NAME
-            || window.profile_identifier != Some(DEV_WEBVIEW)
-            || window.data_directory.is_some()
+        if config.product_name.as_deref() != Some(DEV_NAME) {
+            return Err("DEV requires the dedicated product name");
+        }
+        if window.label != "main" || window.title != DEV_NAME {
+            return Err("DEV requires its dedicated main window");
+        }
+        if config.app.app_directories_override.is_some() || window.data_directory.is_some() {
+            return Err("DEV data directories must not be overridden");
+        }
+        if window.profile_identifier != Some(DEV_WEBVIEW)
             || window.data_store_identifier.is_some()
             || window.incognito
-            || config.bundle.macos.minimum_system_version.as_deref() != Some("14.0")
         {
-            return Err("DEV requires its own persistent app and WebView profile");
+            return Err("DEV requires its own persistent WebView profile");
         }
     } else if config.app.windows.iter().any(|w| {
         w.profile_identifier == Some(DEV_WEBVIEW) || w.data_store_identifier == Some(DEV_WEBVIEW)
@@ -60,10 +63,43 @@ fn prepare(config: &mut Config, demo: bool) -> Result<(), &'static str> {
     check_config(config, demo)
 }
 
+// Tauri codegen discards bundler-only MacConfig from the runtime context.
+// The package verifier checks LSMinimumSystemVersion; this separate host check
+// protects direct executable launches on systems without persistent WKWebView
+// profiles, even if the OS did not enforce that bundle metadata.
+#[cfg(any(test, all(feature = "demo", target_os = "macos")))]
+fn supports_persistent_profile(version: &str) -> bool {
+    version
+        .trim()
+        .split('.')
+        .next()
+        .and_then(|major| major.parse::<u32>().ok())
+        .is_some_and(|major| major >= 14)
+}
+
+#[cfg(all(feature = "demo", target_os = "macos"))]
+fn check_host() -> Result<(), &'static str> {
+    let result = std::process::Command::new("/usr/bin/sw_vers")
+        .arg("-productVersion")
+        .output()
+        .map_err(|_| "Cannot verify macOS version for DEV")?;
+    if !result.status.success() {
+        return Err("Cannot verify macOS version for DEV");
+    }
+    let version =
+        std::str::from_utf8(&result.stdout).map_err(|_| "Cannot verify macOS version for DEV")?;
+    if !supports_persistent_profile(version) {
+        return Err("OfferSteps DEV requires macOS 14 or later");
+    }
+    Ok(())
+}
+
 pub(crate) fn configure(config: &mut Config) -> Result<(), &'static str> {
     if cfg!(feature = "demo") && !cfg!(target_os = "macos") {
         return Err("OfferSteps DEV supports macOS");
     }
+    #[cfg(all(feature = "demo", target_os = "macos"))]
+    check_host()?;
     prepare(config, cfg!(feature = "demo"))
 }
 
@@ -152,6 +188,13 @@ mod tests {
         let mut prod: Config = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
         let mut demo: Config =
             serde_json::from_str(include_str!("../tauri.demo.conf.json")).unwrap();
+        assert_eq!(
+            demo.bundle.macos.minimum_system_version.as_deref(),
+            Some("14.0")
+        );
+        // The runtime generator drops this packaging metadata. Identity and
+        // actual OS support, not that generated default, control startup.
+        demo.bundle.macos = Default::default();
         assert!(prepare(&mut prod, false).is_ok());
         assert!(prod.app.windows[0].profile_identifier.is_none());
         assert!(prepare(&mut prod, true).is_err());
@@ -175,6 +218,35 @@ mod tests {
         assert!(prepare(&mut prod, false).is_err());
         demo.app.windows[0].profile_identifier = None;
         assert!(check_config(&demo, true).is_err());
+    }
+
+    #[test]
+    fn host_requires_macos_with_persistent_profiles() {
+        for version in ["14.0", "15.7.1\n", "27.0.1"] {
+            assert!(supports_persistent_profile(version));
+        }
+        for version in ["13.7.5", "10.15.7", "", "unknown"] {
+            assert!(!supports_persistent_profile(version));
+        }
+    }
+
+    #[cfg(all(feature = "demo", target_os = "macos"))]
+    #[test]
+    fn generated_demo_context_can_start_with_the_typed_profile() {
+        let mut context = crate::generated_context();
+        let configured_dev = option_env!("TAURI_CONFIG").is_some_and(|json| json.contains(DEV_ID));
+        if configured_dev {
+            // Exercise the actual tokenized config used by the signed binary;
+            // no application, window or database is opened by this test.
+            assert_eq!(context.config().identifier, DEV_ID);
+            configure(context.config_mut()).unwrap();
+            assert_eq!(
+                context.config().app.windows[0].profile_identifier,
+                Some(DEV_WEBVIEW)
+            );
+        } else {
+            assert!(configure(context.config_mut()).is_err());
+        }
     }
 
     #[test]

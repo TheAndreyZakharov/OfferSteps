@@ -60,8 +60,12 @@ mod timeline;
 mod transfer;
 mod validation;
 
+fn generated_context() -> tauri::Context<tauri::Wry> {
+    tauri::generate_context!()
+}
+
 fn main() {
-    let mut context = tauri::generate_context!();
+    let mut context = generated_context();
     app_mode::configure(context.config_mut()).expect("Invalid OfferSteps application profile");
     let builder = tauri::Builder::default();
     #[cfg(not(feature = "demo"))]
