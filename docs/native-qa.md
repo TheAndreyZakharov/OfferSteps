@@ -41,8 +41,8 @@ data directory. A database backup is not a substitute for isolation.
 Use `cargo test --locked --release --manifest-path src-tauri/Cargo.toml
 measure_local_workload -- --ignored --nocapture` for native query timings.
 The fixture contains 10,000 applications, 100,000 status events and 10,000
-stage snapshots; each figure is the median of seven calls. One Apple silicon
-run on macOS 27.0.1 measured 0.92 ms for the first table page, 18.72 ms for
+stage snapshots; each figure is the median of seven calls. One Apple M2 run (8 CPU cores, 8 GiB unified memory)
+on macOS 27.0.1 measured 0.92 ms for the first table page, 18.72 ms for
 Cyrillic search, 84.23 ms for the basic funnel, 89.71 ms for the dashboard,
 and **1.94 s for the full detailed cohort report**. These are database-layer
 measurements, not an end-to-end UI latency or a guarantee on other hardware.
@@ -56,3 +56,12 @@ first launch on an already running Mac as a cold-disk measurement. Report
 WebView memory separately from the main process when attributable. A clean
 Apple silicon run does not establish Intel, older WebKit, Windows or Linux
 compatibility.
+
+A release QA build from these sources measured **2.06 s** to the empty table
+on a fresh profile, missing the one-second goal. Reopening a persisted small
+fixture took **0.55 s**. Three launches on the 10,000-application profile
+took **0.58, 0.56 and 0.60 s**. The OS caches were not purged. The SQLite
+database was 11,165,696 bytes, and both integrity checks passed. A 60-second
+idle sample of the host process measured 0.18% of one core and 22.7 MiB RSS.
+This does not establish the whole-app 80 MiB target: WebKit processes were
+not reliably attributable. These results are specific to this Mac and build.

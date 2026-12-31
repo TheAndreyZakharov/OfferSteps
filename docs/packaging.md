@@ -11,10 +11,14 @@ Run `npm ci` at the repository root.
 To package the current Mac architecture:
 
 ```sh
-npm run tauri -- build --ci --bundles app,dmg -- --locked
+CI=true npm run tauri -- build --ci --bundles app,dmg -- --locked
 codesign --verify --strict --deep src-tauri/target/release/bundle/macos/OfferSteps.app
 hdiutil verify src-tauri/target/release/bundle/dmg/*.dmg
 ```
+
+The explicit CI environment setting also skips Finder automation for custom
+icon positioning in the DMG. The app keeps its normal native interface;
+packaging does not require permission to control Finder.
 
 For one distribution covering both Apple silicon and Intel, install both
 targets with `rustup target add aarch64-apple-darwin x86_64-apple-darwin` and
