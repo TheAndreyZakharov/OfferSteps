@@ -1,10 +1,10 @@
-import { t } from './locale'
+import { t, language } from './locale'
 export type Details = Record<string, string | number | null>
 type Field = [string, string, string?]
 const groups: [string, Field[]][] = [
   [t("О вакансии"), [
     ['grade',t("Грейд")], ['source',t("Источник")], ['url',t("Ссылка на вакансию"),'url'],
-    ['work_mode',t("Формат работы")], ['location',t("Местоположение")],
+    ['tags',language==='en'?'Tags (comma-separated)':'Теги (через запятую)'], ['work_mode',t("Формат работы")], ['location',t("Местоположение")],
     ['description',t("Описание"),'textarea']
   ]],
   [t("Отклик и контакты"), [

@@ -7,6 +7,9 @@ type Version = {version:number,time:number,items:Stage[]}
 const states = {pending:t("В планах"),scheduled:t("Назначен"),passed:t("Пройден"),failed:t("Не пройден"),skipped:t("Пропущен")}
 const fields = [
   ['scheduled',t("Дата и время"),'datetime-local'], ['minutes',t("Длительность, мин"),'number'],
+  ['kind',language==='en'?'Stage type':'Тип этапа','select'],
+  ['feedback_at',language==='en'?'Feedback received at':'Когда получен ответ','datetime-local'],
+  ['interview_rating',language==='en'?'Interview · 1–5':'Собеседование · 1–5','number'],
   ['participants',t("Участники")], ['questions',t("Вопросы")], ['answers',t("Мои ответы")],
   ['feedback',t("Обратная связь")], ['rating',t("Выступление · 1–5"),'number'],
   ['preparation',t("Подготовка · 1–5"),'number'], ['notes',t("Заметки")], ['result',t("Результат")],
@@ -54,12 +57,14 @@ export function stageEditor(root:HTMLDetailsElement){
         field.textContent=label
         const input=type==='select'?document.createElement('select'):type?document.createElement('input'):document.createElement('textarea')
         if(input instanceof HTMLSelectElement){
-          for(const [k,v] of Object.entries(states))input.add(new Option(v,k))
+          const options=key==='kind'?{'':t('Не указано'),interview:language==='en'?'Interview':'Собеседование',other:language==='en'?'Other':'Другое'}:states
+          for(const [k,v] of Object.entries(options))input.add(new Option(v,k))
         }else if(input instanceof HTMLInputElement){
           input.type=type
           if(key==='name'){input.required=true;input.pattern='.*\\S.*'}
           if(type==='number'){input.min='1';input.max=key==='minutes'?'10080':'5'}
         }
+        input.name=key
         input.value=String(s[key]??'')
         input.oninput=()=>{
           s[key]=type==='number'?(input.value?Number(input.value):null):input.value
@@ -94,7 +99,7 @@ export function stageEditor(root:HTMLDetailsElement){
     })
   }
   function add(name:string){
-    const stage={key:crypto.randomUUID(),name,state:'pending',scheduled:''}
+    const stage={key:crypto.randomUUID(),name,kind:name?'interview':'',state:'pending',scheduled:''}
     items.push(stage)
     render(stage)
     list.querySelector<HTMLInputElement>('details[open] input')?.focus()
