@@ -612,17 +612,10 @@ in [Technical design](architecture.md).
 - docs/ — engineering and contributor guidance, including the Git rules above.
 - .gitignore — исключения для локальных и генерируемых файлов.
 
-README.md должен содержать:
-
-- Логотип.
-- Описание приложения.
-- Основные возможности.
-- Скриншоты интерфейса.
-- Поддерживаемые платформы.
-- Инструкции по установке.
-- Инструкции по самостоятельной сборке.
-- Описание архитектуры.
-- Информацию о локальном хранении данных.
+Keep the root README to the project title. Maintain detailed product and
+technical information under docs/, including [development](development.md)
+and [packaging](packaging.md). The [releases directory](../releases/) contains
+the instructions for verified local packages.
 
 ## 14. Конечная цель
 
