@@ -45,3 +45,6 @@ The test creates a temporary database with 10,000 applications, 100,000
 status events and 10,000 stage snapshots. It checks result counts and prints
 median times across seven runs per operation. It excludes frontend rendering,
 IPC, production disk access patterns and WebView startup.
+
+See [Packaging OfferSteps](packaging.md) for the ad hoc macOS app and DMG,
+Windows and Linux packaging, and the manual artifact workflow.
