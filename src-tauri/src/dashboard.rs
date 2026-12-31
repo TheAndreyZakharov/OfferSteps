@@ -15,7 +15,7 @@ pub struct Dashboard {
 
 pub(super) fn overview(db: &Connection, now: &str) -> rusqlite::Result<Dashboard> {
     let (active,offers,awaiting)=db.query_row(
-      "SELECT count(*) FILTER(WHERE status IN ('applied','review','invited','scheduled','interviewed','waiting','task','negotiation','offer')),
+      "SELECT count(*) FILTER(WHERE status NOT IN ('saved','closed','rejected','withdrawn','declined','accepted','silent')),
               count(*) FILTER(WHERE status='offer'),count(*) FILTER(WHERE status='waiting')
        FROM applications WHERE archived=0",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?;
     let mut stmt=db.prepare(
