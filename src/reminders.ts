@@ -92,7 +92,7 @@ export function reminders(open:(id:number)=>Promise<void>,navigate:()=>void){
     when.textContent=new Date(item.due).toLocaleString(language,{dateStyle:'medium',timeStyle:'short'})
     if(!item.done&&item.due<=dateString(new Date()))when.className='overdue'
     const caption=document.createElement('b')
-    caption.textContent=item.title
+    caption.textContent=item.origin==='offer'?t('Ответить на оффер'):item.title
     info.append(when,caption)
     if(item.company&&item.application)info.append(action(item.company,()=>void open(item.application!)))
     if(item.repeat_days||item.origin){
