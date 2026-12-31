@@ -95,6 +95,7 @@ fn main() {
             transfer::apply_import,
             applications::application,
             calendar::schedule,
+            calendar::schedule_days,
             applications::save,
             applications::remove,
             applications::history,

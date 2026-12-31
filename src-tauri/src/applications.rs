@@ -597,9 +597,14 @@ fn measure_local_workload() {
         assert_eq!(data["active"], 10000);
         assert_eq!(data["upcoming"].as_array().unwrap().len(), 5);
     });
-    measure("calendar", &|| {
-        let entries = super::calendar::query(&db, "2026-01-01", "2026-02-01").unwrap();
-        assert_eq!(entries.len(), 867);
+    measure("calendar month counts", &|| {
+        let days = super::calendar::counts(&db, "2026-01-01", "2026-02-01").unwrap();
+        assert_eq!(days.len(), 31);
+        assert_eq!(days.iter().map(|d| d.1).sum::<u32>(), 867);
+    });
+    measure("calendar day agenda", &|| {
+        let entries = super::calendar::query(&db, "2026-01-01", "2026-01-02").unwrap();
+        assert_eq!(entries.len(), 27);
     });
 }
 

@@ -1,5 +1,6 @@
 // UI strings only. Never pass application records, notes or custom status names here.
 export const english = {
+  "Ответить на оффер": "Respond to offer",
   "В архиве ·": "Archived ·",
   "· Архив": "· Archived",
   "· событий": "· events",

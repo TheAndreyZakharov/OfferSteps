@@ -14,17 +14,7 @@ pub struct Entry {
     state: String,
 }
 
-pub(super) fn query(db: &Connection, start: &str, end: &str) -> rusqlite::Result<Vec<Entry>> {
-    range(db, start, end, false)
-}
-
-pub(super) fn next(db: &Connection, start: &str) -> rusqlite::Result<Vec<Entry>> {
-    range(db, start, "9999-12-31", true)
-}
-
-fn range(db: &Connection, start: &str, end: &str, upcoming: bool) -> rusqlite::Result<Vec<Entry>> {
-    let mut stmt = db.prepare(
-        "SELECT a.id,a.company,a.position,
+const ENTRIES: &str = "SELECT a.id,a.company,a.position,
             j.value->>'name', j.value->>'scheduled', j.value->>'minutes', j.value->>'state',j.key
          FROM applications a
          JOIN stage_versions v ON v.id=(
@@ -34,7 +24,7 @@ fn range(db: &Connection, start: &str, end: &str, upcoming: bool) -> rusqlite::R
          WHERE a.archived=0 AND j.value->>'state'!='skipped'
            AND j.value->>'scheduled'>=?1 AND j.value->>'scheduled'<?2
            AND (NOT ?3 OR (j.value->>'state' IN ('pending','scheduled')
-             AND a.status NOT IN ('closed','rejected','withdrawn','accepted','declined')))
+             AND a.status NOT IN ('closed','rejected','withdrawn','accepted','declined','silent')))
          UNION ALL
          SELECT a.id,a.company,a.position,'Ответить на оффер',o.deadline,NULL,'deadline',0
          FROM offers o JOIN applications a ON a.id=o.application_id
@@ -42,20 +32,39 @@ fn range(db: &Connection, start: &str, end: &str, upcoming: bool) -> rusqlite::R
            AND o.deadline>=substr(?1,1,10) AND o.deadline<?2
          UNION ALL
          SELECT id,coalesce(company,''),coalesce(position,''),title,due,NULL,'reminder',0
-         FROM visible_reminders WHERE origin IS NULL AND NOT done AND due>=?1 AND due<?2
-         ORDER BY 5,1,8 LIMIT CASE WHEN ?3 THEN 5 ELSE -1 END",
+         FROM visible_reminders WHERE origin IS NULL AND NOT done AND due>=?1 AND due<?2";
+
+#[cfg(test)]
+pub(super) fn query(db: &Connection, start: &str, end: &str) -> rusqlite::Result<Vec<Entry>> {
+    range(db, start, end, false, 0)
+}
+
+pub(super) fn next(db: &Connection, start: &str) -> rusqlite::Result<Vec<Entry>> {
+    range(db, start, "9999-12-31", true, 0)
+}
+
+fn range(
+    db: &Connection,
+    start: &str,
+    end: &str,
+    upcoming: bool,
+    offset: u32,
+) -> rusqlite::Result<Vec<Entry>> {
+    let mut stmt = db.prepare(&format!("{ENTRIES} ORDER BY 5,1,8,7 LIMIT ?4 OFFSET ?5"))?;
+    let entries = stmt.query_map(
+        rusqlite::params![start, end, upcoming, if upcoming { 5 } else { 501 }, offset],
+        |r| {
+            Ok(Entry {
+                id: r.get(0)?,
+                company: r.get(1)?,
+                position: r.get(2)?,
+                name: r.get(3)?,
+                scheduled: r.get(4)?,
+                minutes: r.get(5)?,
+                state: r.get(6)?,
+            })
+        },
     )?;
-    let entries = stmt.query_map(rusqlite::params![start, end, upcoming], |r| {
-        Ok(Entry {
-            id: r.get(0)?,
-            company: r.get(1)?,
-            position: r.get(2)?,
-            name: r.get(3)?,
-            scheduled: r.get(4)?,
-            minutes: r.get(5)?,
-            state: r.get(6)?,
-        })
-    })?;
     entries.collect()
 }
 
@@ -64,9 +73,82 @@ pub async fn schedule(
     db: State<'_, Database>,
     start: String,
     end: String,
+    offset: Option<u32>,
 ) -> Result<Vec<Entry>, String> {
     let conn = db.lock().map_err(|_| "Database unavailable")?;
-    query(&conn, &start, &end).map_err(|e| e.to_string())
+    validate_range(&conn, &start, &end)
+        .and_then(|_| range(&conn, &start, &end, false, offset.unwrap_or(0)))
+        .map_err(|e| e.to_string())
+}
+
+fn validate_range(db: &Connection, start: &str, end: &str) -> rusqlite::Result<()> {
+    if !crate::validation::day(start)
+        || !crate::validation::day(end)
+        || start >= end
+        || !db.query_row(
+            "SELECT julianday(?2)-julianday(?1)<=62",
+            [start, end],
+            |r| r.get::<_, bool>(0),
+        )?
+    {
+        return Err(rusqlite::Error::InvalidQuery);
+    }
+    Ok(())
+}
+
+pub(super) fn counts(
+    db: &Connection,
+    start: &str,
+    end: &str,
+) -> rusqlite::Result<Vec<(String, u32)>> {
+    validate_range(db, start, end)?;
+    let mut stmt = db.prepare(&format!(
+        "WITH entries(id,company,position,name,scheduled,minutes,state,seq) AS ({ENTRIES})
+        SELECT substr(scheduled,1,10),count(*) FROM entries GROUP BY 1 ORDER BY 1"
+    ))?;
+    let rows = stmt.query_map(rusqlite::params![start, end, false], |r| {
+        Ok((r.get(0)?, r.get(1)?))
+    })?;
+    rows.collect()
+}
+
+#[tauri::command]
+pub async fn schedule_days(
+    db: State<'_, Database>,
+    start: String,
+    end: String,
+) -> Result<Vec<(String, u32)>, String> {
+    let conn = db.lock().map_err(|_| "Database unavailable")?;
+    counts(&conn, &start, &end).map_err(|e| e.to_string())
+}
+
+#[test]
+fn dense_day_counts_are_complete_and_results_are_bounded() {
+    let mut db = Connection::open_in_memory().unwrap();
+    crate::migrate(&mut db).unwrap();
+    db.execute_batch(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<503)
+      INSERT INTO reminders(title,due) SELECT 'Meeting '||i,'2028-02-29T12:00' FROM n",
+    )
+    .unwrap();
+    assert_eq!(
+        counts(&db, "2028-02-01", "2028-03-01").unwrap(),
+        vec![("2028-02-29".into(), 503)]
+    );
+    assert_eq!(
+        range(&db, "2028-02-29", "2028-03-01", false, 0)
+            .unwrap()
+            .len(),
+        501
+    );
+    assert_eq!(
+        range(&db, "2028-02-29", "2028-03-01", false, 500)
+            .unwrap()
+            .len(),
+        3
+    );
+    assert!(counts(&db, "2028-01-01", "2029-01-01").is_err());
+    assert!(counts(&db, "2027-02-29", "2027-03-01").is_err());
 }
 
 #[test]

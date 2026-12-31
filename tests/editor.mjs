@@ -25,6 +25,7 @@ try {
     const reminders=[]
     let saved
     window.__TAURI_INTERNALS__={invoke:async(command,args)=>{
+      if(command==='schedule_days')return [['2026-12-31',1]]
       if(command==='reminders')return reminders.filter(r=>r.done===args.done)
       if(command==='save_reminder'){reminders.push({...args.item,id:1,done:false});return}
       if(command==='update_reminder'){reminders[0].done=args.action==='complete';return}
