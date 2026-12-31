@@ -27,11 +27,16 @@ fn history(conn: &Connection, query: &str, offset: u32) -> rusqlite::Result<Vec<
       ORDER BY l.stamp DESC,l.kind DESC,l.seq DESC LIMIT 51 OFFSET ?2",
     )?;
     let mut changes=conn.prepare(
-      "WITH current AS (SELECT value item FROM json_each((SELECT snapshot FROM stage_versions WHERE id=?1))),
-       previous AS (SELECT value item FROM json_each((SELECT snapshot FROM stage_versions WHERE application_id=?2 AND id<?1 ORDER BY id DESC LIMIT 1)))
+      "WITH current AS (SELECT key ord,value item FROM json_each((SELECT snapshot FROM stage_versions WHERE id=?1))),
+       previous AS (SELECT key ord,value item FROM json_each((SELECT snapshot FROM stage_versions WHERE application_id=?2 AND id<?1 ORDER BY id DESC LIMIT 1))),
+       common AS (SELECT c.item->>'key' id,row_number() OVER(ORDER BY c.ord) new_rank,
+             row_number() OVER(ORDER BY p.ord) old_rank FROM current c JOIN previous p
+             ON c.item->>'key'=p.item->>'key')
        SELECT DISTINCT coalesce(c.item->>'name',p.item->>'name')
        FROM current c FULL OUTER JOIN previous p ON c.item->>'key'=p.item->>'key'
-       WHERE c.item IS NOT p.item")?;
+       WHERE c.item IS NOT p.item OR (c.item->>'key') IN (
+          SELECT id FROM common WHERE new_rank!=old_rank)
+       ORDER BY 1")?;
     let mut rows = stmt.query(params![query.trim().to_lowercase(), offset])?;
     let mut result = Vec::new();
     while let Some(row) = rows.next()? {
@@ -82,4 +87,14 @@ fn interleaves_status_changes_with_stage_revisions() {
     assert_eq!(records[1].stages, ["Final"]);
     assert_eq!(records[2].status.as_deref(), Some("invited"));
     assert_eq!(history(&db, "", 5).unwrap().len(), 1);
+    db.execute_batch(
+        r#"INSERT INTO stage_versions(application_id,created_at,snapshot) VALUES
+      (1,6,'[{"key":"one","name":"HR"},{"key":"two","name":"Final"}]'),
+      (1,7,'[{"key":"two","name":"Final"},{"key":"one","name":"HR"}]');"#,
+    )
+    .unwrap();
+    assert_eq!(
+        history(&db, "команд", 0).unwrap()[0].stages,
+        ["Final", "HR"]
+    );
 }
