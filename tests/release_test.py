@@ -128,6 +128,49 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 release.verify_set(root, VERSION, SOURCE)
 
+    def test_combined_zip_corruption_and_safe_pointer(self):
+        with tempfile.TemporaryDirectory() as path:
+            root = Path(path)
+            create_set(root)
+            complete = root / release.complete_name(VERSION, SOURCE)
+            original = complete.read_bytes()
+            complete.write_bytes(original + b"corrupt")
+            with self.assertRaises(ValueError):
+                release.verify_set(root, VERSION, SOURCE)
+            complete.write_bytes(original)
+            release.verify_set(root, VERSION, SOURCE)
+
+    @unittest.skipIf(__import__("os").name == "nt", "Local publication is macOS only")
+    def test_publication_preserves_previous_generation_and_user_directory(self):
+        with tempfile.TemporaryDirectory() as path:
+            root = Path(path)
+            builds = root / "builds"
+            builds.mkdir()
+            first = builds / "OfferSteps-old"
+            first.mkdir()
+            (first / "keep").write_text("previous")
+            latest = root / "latest"
+            latest.symlink_to("builds/OfferSteps-old", target_is_directory=True)
+            scratch = builds / ".scratch"
+            scratch.mkdir()
+            payload = scratch / "payload"
+            payload.mkdir()
+            new = builds / "OfferSteps-new"
+            release.publish(payload, new, latest, scratch)
+            self.assertEqual(latest.resolve(), new.resolve())
+            self.assertEqual((first / "keep").read_text(), "previous")
+            second_payload = scratch / "unpublished"
+            second_payload.mkdir()
+            with self.assertRaises(ValueError):
+                release.publish(second_payload, new, latest, scratch)
+            self.assertEqual(latest.resolve(), new.resolve())
+            user_folder = root / "user-folder"
+            user_folder.mkdir()
+            with self.assertRaises(ValueError):
+                release.publish(second_payload, builds / "OfferSteps-third", user_folder, scratch)
+            self.assertTrue(second_payload.is_dir())
+            self.assertTrue(user_folder.is_dir())
+
     def test_traversal_duplicate_special_paths_and_conflicts(self):
         for names in [("../escape",), ("/absolute",), ("C:/drive",), ("a\\..\\escape",),
                       ("a//b",), ("a/./b",), ("same", "same"), ("A", "a"), ("file", "file/child")]:
