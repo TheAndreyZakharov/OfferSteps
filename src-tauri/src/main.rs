@@ -36,7 +36,7 @@ fn migrate(db: &mut Connection) -> rusqlite::Result<()> {
         CREATE INDEX events_application ON events(application_id, id);
         PRAGMA user_version = 1;",
         )?,
-        1..=6 => (),
+        1..=7 => (),
         _ => return Err(rusqlite::Error::InvalidQuery),
     }
     if version < 2 {
@@ -54,6 +54,9 @@ fn migrate(db: &mut Connection) -> rusqlite::Result<()> {
     if version < 6 {
         tx.execute_batch(include_str!("006_companies.sql"))?;
     }
+    if version < 7 {
+        tx.execute_batch(include_str!("007_offers.sql"))?;
+    }
     tx.commit()
 }
 
@@ -64,6 +67,7 @@ mod calendar;
 mod companies;
 mod dashboard;
 mod funnel;
+mod offers;
 mod stages;
 
 fn main() {
@@ -83,6 +87,8 @@ fn main() {
             companies::companies,
             companies::company_profile,
             companies::save_company,
+            offers::offers,
+            offers::save_offer,
             dashboard::dashboard,
             backups::backups,
             applications::application,

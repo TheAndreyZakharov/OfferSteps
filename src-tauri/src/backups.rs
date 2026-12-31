@@ -206,7 +206,7 @@ fn restores_v4_without_mutating_original_snapshot() {
     let mut old = Connection::open(&path).unwrap();
     copy(&db, &mut old).unwrap();
     old.execute_batch(
-        "DROP VIEW company_directory; DROP INDEX applications_company; DROP TABLE company_profiles; DROP INDEX applications_submission;
+        "DROP TRIGGER register_offer; DROP TABLE offers; DROP VIEW company_directory; DROP INDEX applications_company; DROP TABLE company_profiles; DROP INDEX applications_submission;
        DROP TRIGGER record_submission;
        ALTER TABLE applications DROP COLUMN submitted_on;
        INSERT INTO applications(company,position,status) VALUES('Sample','Engineer','applied');

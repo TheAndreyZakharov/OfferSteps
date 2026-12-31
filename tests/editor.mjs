@@ -17,9 +17,15 @@ try {
     return route.fulfill({path:'dist'+(path==='/'?'/index.html':path)})
   })
   await page.addInitScript(()=>{
+    const offers=['Synthetic','Second','Third'].map((company,i)=>({
+      id:i+1,company,position:'Lead',status:'offer',archived:false,location:'Москва',work_mode:'Удалённо',
+      terms:{salary:i?130000:null,currency:'RUB',basis:'gross',deadline:'2027-01-01',conditions:'',responsibilities:'',prospects:'',rating:null}
+    }))
     let company={notes:'',rating:null}
     let saved
     window.__TAURI_INTERNALS__={invoke:async(command,args)=>{
+      if(command==='offers')return offers
+      if(command==='save_offer'){offers.find(o=>o.id===args.id).terms=args.terms;return}
       if(command==='companies')return [{name:'Synthetic',count:1,active:1,rating:company.rating}]
       if(command==='company_profile')return {...company,jobs:[[1,'Lead',saved.item.status,'Recruiter',false]],history:[[1,1798710000,'Lead','applied']]}
       if(command==='save_company'){company=args;return}
@@ -208,6 +214,20 @@ try {
   await page.click('#cancel')
   await page.getByText('← Все компании').click()
   await page.locator('.company span').waitFor()
+  await page.click('#offers')
+  await page.locator('.comparison th button:last-child').first().click()
+  await page.fill('[name=salary]','150000')
+  await page.fill('.offers [name=conditions]','Health plan')
+  await page.click('.offers dialog .primary')
+  await page.getByText('Health plan').waitFor()
+  const checks=page.locator('.comparison input')
+  await checks.first().check()
+  await checks.last().check()
+  await page.getByText('Сравнить · 2').click()
+  assert.equal(await page.locator('.comparison thead th').count(),3)
+  assert.equal(await page.locator('.comparison tbody tr').count(),8)
+  assert.equal(await page.getByText('Second',{exact:true}).count(),0)
+  await checkLayout('offers')
   assert.deepEqual(errors,[])
   console.log('Editor checks passed')
 } finally {

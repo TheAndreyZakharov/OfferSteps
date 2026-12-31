@@ -190,3 +190,16 @@ aside {overflow-y:auto}
 .directory time,.directory small {display:block;margin:0;color:var(--muted);font-size:12px;font-weight:400}
 .directory small,.company-notes {white-space:pre-wrap}
 .directory header button {flex-shrink:0}
+.offers {padding:16px}
+.offers .archive-option {margin:0}
+.comparison {margin-top:16px;overflow:auto;max-height:calc(100vh - 275px)}
+.comparison table {min-width:100%}
+.comparison th:first-child {width:160px;position:sticky;left:0;z-index:1}
+.comparison thead th {position:sticky;top:0;z-index:2}
+.comparison thead th:first-child {z-index:3}
+.comparison td,.comparison th {border:1px solid var(--line);vertical-align:top;cursor:auto;white-space:pre-wrap;padding:12px}
+.comparison small {display:block;margin:6px 0;font-size:12px;font-weight:400}
+.comparison th button {padding:0;text-align:left;color:var(--accent);overflow-wrap:anywhere;max-width:100%;font-size:14px}
+.comparison th button:last-child {font-size:12px;background:var(--tint);padding:5px 10px}
+.comparison input[type=checkbox] {display:inline;width:auto;margin:0 6px 0 0;accent-color:var(--accent)}
+.offers form b {display:block;margin-top:12px;overflow-wrap:anywhere}
