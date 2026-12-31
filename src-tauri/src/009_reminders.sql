@@ -36,7 +36,7 @@ BEGIN
     SELECT NEW.application_id,j.value->>'name',
         strftime('%Y-%m-%dT%H:%M',j.value->>'scheduled','-1 hour'),'stage:'||(j.value->>'key')
     FROM json_each(NEW.snapshot) j
-    WHERE j.value->>'state' IN ('scheduled','pending')
+    WHERE coalesce(j.value->>'key','')!='' AND j.value->>'state' IN ('scheduled','pending')
         AND (j.value->>'scheduled')>strftime('%Y-%m-%dT%H:%M','now','localtime')
         AND datetime(j.value->>'scheduled') IS NOT NULL
     ON CONFLICT(application_id,origin) DO UPDATE SET
@@ -52,7 +52,7 @@ SELECT v.application_id,j.value->>'name',
        strftime('%Y-%m-%dT%H:%M',j.value->>'scheduled','-1 hour'),'stage:'||(j.value->>'key')
 FROM stage_versions v CROSS JOIN json_each(v.snapshot) j
 WHERE v.id=(SELECT max(s.id) FROM stage_versions s WHERE s.application_id=v.application_id)
-  AND j.value->>'state' IN ('scheduled','pending')
+  AND coalesce(j.value->>'key','')!='' AND j.value->>'state' IN ('scheduled','pending')
   AND (j.value->>'scheduled')>strftime('%Y-%m-%dT%H:%M','now','localtime')
   AND datetime(j.value->>'scheduled') IS NOT NULL;
 PRAGMA user_version=9;
