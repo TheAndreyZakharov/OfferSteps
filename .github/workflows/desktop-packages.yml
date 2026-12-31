@@ -1,10 +1,22 @@
 name: Desktop packages
 
-# Build artifacts for inspection on demand; never publish a release or tag.
-on: workflow_dispatch
+# Standard hosted runners. Build only; never publish a GitHub Release or tag.
+on:
+  workflow_dispatch:
+    inputs:
+      expected_commit:
+        description: Optional full source commit (reject a moved main)
+        type: string
+        required: false
 
 permissions:
   contents: read
+
+env:
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  APPIMAGE_EXTRACT_AND_RUN: '1'
 
 jobs:
   package:
@@ -16,12 +28,15 @@ jobs:
           - name: macOS-universal
             os: macos-latest
             args: --target universal-apple-darwin --bundles app,dmg
+            python: python3
           - name: Windows-x64
             os: windows-2022
             args: --bundles nsis
+            python: python
           - name: Linux-x64
             os: ubuntu-24.04
             args: --bundles appimage,deb,rpm
+            python: python3
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     defaults:
@@ -31,6 +46,12 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
+      - name: Verify source revision
+        env:
+          EXPECTED_COMMIT: ${{ inputs.expected_commit }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$EXPECTED_COMMIT" || test "$EXPECTED_COMMIT" = "$GITHUB_SHA"
       - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
         with:
           node-version: 24
@@ -58,35 +79,46 @@ jobs:
         run: |
           npx playwright install --with-deps chromium
           npm run test:ui
-      - name: Build desktop package
-        run: npm run tauri -- build --ci ${{ matrix.args }} -- --locked
-      - name: Verify and collect macOS bundles
-        if: runner.os == 'macOS'
-        run: |
-          bundle=src-tauri/target/universal-apple-darwin/release/bundle
-          app="$bundle/macos/OfferSteps.app"
-          lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/offersteps"
-          codesign --verify --strict --deep "$app"
-          hdiutil verify "$bundle"/dmg/*.dmg
-          mkdir packages
-          ditto -c -k --keepParent "$app" packages/OfferSteps.app.zip
-          cp "$bundle"/dmg/*.dmg packages/
-      - name: Collect Windows installer and unpackaged binary
-        if: runner.os == 'Windows'
-        run: |
-          mkdir packages
-          cp src-tauri/target/release/bundle/nsis/*.exe packages/
-          cp src-tauri/target/release/offersteps.exe packages/OfferSteps-portable.exe
-      - name: Collect Linux packages
-        if: runner.os == 'Linux'
-        run: |
-          mkdir packages
-          cp src-tauri/target/release/bundle/appimage/*.AppImage packages/
-          cp src-tauri/target/release/bundle/deb/*.deb packages/
-          cp src-tauri/target/release/bundle/rpm/*.rpm packages/
+      - name: Check release tooling
+        run: ${{ matrix.python }} -B tests/release_test.py
+      - name: Build native desktop package
+        run: CI=true npm run tauri -- build --ci ${{ matrix.args }} -- --locked
+      - name: Create and verify versioned ZIP, native packages and checksums
+        run: ${{ matrix.python }} -B scripts/desktop-release.py collect ${{ matrix.name }} packages
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: OfferSteps-${{ matrix.name }}
+          name: ${{ matrix.name }}
           path: packages/
           if-no-files-found: error
           retention-days: 7
+          overwrite: true
+
+  aggregate:
+    name: Verify all three platforms
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6.0.0
+        with:
+          name: Linux-x64
+          path: packages/Linux-x64
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6.0.0
+        with:
+          name: Windows-x64
+          path: packages/Windows-x64
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6.0.0
+        with:
+          name: macOS-universal
+          path: packages/macOS-universal
+      - run: python3 -B scripts/desktop-release.py aggregate packages
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: OfferSteps-all-platforms-${{ github.sha }}
+          path: packages/
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true

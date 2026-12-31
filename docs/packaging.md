@@ -8,8 +8,9 @@ Run `npm ci` at the repository root.
 
 ## macOS
 
-Use `npm run release:macos` for the latest verified local ZIP and DMG with
-checksums. See the [releases directory](../releases/). The lower-level build
+Use `npm run release:macos` for a verified local ZIP and DMG with
+checksums for your Mac's architecture only. For a combined release,
+`npm run release:all` starts all three platform builds on GitHub Actions. See the [releases directory](../releases/). The lower-level build
 and signature checks are:
 
 ```sh
@@ -58,8 +59,11 @@ test on the oldest distribution you intend to support.
 
 The **Desktop packages** GitHub Actions workflow is manual. Select a branch
 under Actions → Desktop packages → Run workflow. It checks and compiles the
-selected source on native runners and uploads packages to the workflow run
-for seven days; it never creates a public release or tag. Hosted runner usage
+same source revision on three native runners and uploads per-platform
+archives, packages and SHA-256 manifests. Only after every platform passes
+checks is a single combined artifact uploaded for seven days. Use
+`npm run release:fetch -- RUN_ID` to validate and download it to
+`releases/latest/` on a Mac. The workflow never creates a public release or tag. Hosted runner usage
 may count against the repository's Actions allowance. Only publish artifacts
 after testing them on the intended systems, including a first launch with a
 fresh OS user, creating a synthetic application, restarting offline, and

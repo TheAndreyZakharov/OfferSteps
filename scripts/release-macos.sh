@@ -15,7 +15,7 @@ version="$(node -p 'require("./package.json").version')"
 
 release="$PWD/releases"
 builds="$release/builds"
-latest="$release/latest"
+latest="$release/latest-macos"
 lock="$release/.publish.lock"
 for dir in "$release" "$builds"; do
   [[ ! -L "$dir" ]] || fail "Refusing symlinked release directory."

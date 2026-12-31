@@ -1,52 +1,69 @@
-# Local releases
+# Desktop releases
 
-Run from the repository root on macOS, after committing your changes:
+## Build all three systems together
+
+Push the desired source commit to main. From the repository root, run
+`npm run release:all` (requires Python 3 and authenticated GitHub CLI), or
+open GitHub → Actions → **Desktop packages** → **Run workflow**. Standard
+native GitHub-hosted runners build the same commit in parallel:
+
+| Platform | ZIP contents | Separate packages |
+| --- | --- | --- |
+| macOS universal | OfferSteps.app (Apple silicon + Intel) | DMG |
+| Windows x64 | NSIS installer and portable EXE | Both EXEs |
+| Linux x64 | AppImage, DEB and RPM | All three packages |
+
+Every platform publishes a versioned archive, native packages, SHA-256
+manifest and full source commit. The macOS archive also has the separate
+main-executable checksum. A final job accepts only all three complete,
+verified artifacts of the same version and commit. Download the final
+**OfferSteps-all-platforms-…** artifact from the successful workflow run.
+The workflow only uploads temporary Actions artifacts (7 days), never
+creates a public GitHub Release or tag.
+
+Run the following on the Mac, using the numeric run ID from the Actions
+run URL, to put the full verified set in this project's release folder:
 
 ```sh
-npm ci
-npm run release:macos
+npm run release:fetch -- RUN_ID
 ```
 
-The command builds the **current Mac's architecture** from the clean current
-Git commit. It creates a signed app bundle, ZIP (with macOS resource metadata
-preserved), and DMG; verifies the app and disk image; extracts the ZIP and
-checks its app signature and executable hash; and publishes the verified
-files in this directory. It does not install, launch or notarize the app.
-
-Open `latest/` in Finder for the most recent successful local
-release:
-
-- `OfferSteps-<version>-macOS-<arch>-<commit>.zip` — zipped application.
-- Matching `.dmg` — optional drag-to-Applications installer.
-- `SHA256SUMS.txt` — SHA-256 checksums of the ZIP and DMG.
-- `APP_EXECUTABLE_SHA256.txt` — checksum of the executable *inside* the app,
-  not of the app directory.
-- `RELEASE.txt` — version, architecture, full source commit, and packaging
-  time in UTC.
-
-Verify both downloads:
+This downloads and validates the complete artifact before advancing
+`releases/latest/` atomically. Its subfolders are `macOS-universal/`,
+`Windows-x64/` and `Linux-x64/`. `RELEASE.json` records the version and
+full Git SHA. `SHA256SUMS.txt` lists all files in the three platform
+folders, including their individual checksum manifests. On macOS/Linux,
+verify everything from inside this directory:
 
 ```sh
 cd releases/latest
 shasum -a 256 -c SHA256SUMS.txt
 ```
 
-Extract the ZIP with Finder or `ditto -x -k`. From the directory containing
-the extracted `OfferSteps.app`, use `shasum -a 256 -c` with the absolute
-path to `APP_EXECUTABLE_SHA256.txt` and run:
+Each platform folder can be distributed independently with its own
+`SHA256SUMS.txt`. The ZIP has the same packages as the individually
+available downloads. The macOS app is ad hoc signed and not notarized; the
+portable Windows EXE requires an installed WebView2 runtime. Building a
+package is not a claim of runtime compatibility on every operating system.
+
+## Build just this Mac
+
+For a quick native-only build without GitHub Actions:
 
 ```sh
-codesign --verify --strict --deep OfferSteps.app
+npm ci
+npm run release:macos
 ```
 
-`latest` points to a complete generation under `builds/`. A successful
-release atomically advances that link, keeping older generations; a failed
-build never replaces it. Do not build concurrently. If an interrupted
-command leaves `.publish.lock`, check no release is running before removing
-the empty lock directory. Once you have retained any archives you need, you
-can remove older generations not referenced by `latest`.
+The script builds the current Mac architecture from clean committed
+sources. It verifies the signed app, ZIP and disk image, extracts the ZIP
+and checks the main executable hash. It updates `latest-macos/`, not the
+combined `latest/`. Older generations are retained under `builds/`.
+The first (pre-matrix) local release remains accessible in its generation
+folder. A failed or incomplete release never advances the corresponding link.
+Do not build concurrently. If interrupted and `.publish.lock` remains,
+check that no release is running before removing an empty lock directory.
 
-The app is ad hoc signed and not notarized. See [packaging guidance](../docs/packaging.md)
-for Gatekeeper and other platforms. Generated releases are ignored by Git;
-use the ZIP/DMG and checksum manifest when you intentionally publish a
-GitHub Release. Merely packaging locally does not publish anything.
+See the [packaging guide](../docs/packaging.md) for platform installation
+details, Gatekeeper and manual builds. Generated packages are ignored by
+Git; publishing a local package as a public GitHub Release remains manual.
