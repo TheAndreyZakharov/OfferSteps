@@ -36,7 +36,11 @@ pub(crate) fn bounded(s: &str, limit: usize) -> bool {
     s.len() <= limit && !s.contains('\0')
 }
 pub(crate) fn label(s: &str, limit: usize) -> bool {
-    !s.trim().is_empty() && bounded(s, limit) && !s.chars().any(char::is_control)
+    // Match WebView input.maxLength, which counts UTF-16 code units, not UTF-8 bytes.
+    s.len() <= limit.saturating_mul(4)
+        && !s.trim().is_empty()
+        && s.encode_utf16().count() <= limit
+        && !s.chars().any(char::is_control)
 }
 pub(crate) fn tags(raw: &str) -> rusqlite::Result<String> {
     if !bounded(raw, 4096) {
@@ -84,6 +88,10 @@ fn strictly_validates_real_dates_and_wall_times() {
         assert!(!minute(s));
     }
     assert!(minute("2027-01-02T00:00"));
+    assert!(label(&"Я".repeat(128), 128));
+    assert!(!label(&"Я".repeat(129), 128));
+    assert!(label(&"🌐".repeat(64), 128));
+    assert!(!label(&"🌐".repeat(65), 128));
     assert_eq!(
         tags(" 🔖, Dev, ,DEV, Работа,работа ").unwrap(),
         "🔖, Dev, Работа"
