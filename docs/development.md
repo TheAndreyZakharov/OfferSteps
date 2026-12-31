@@ -1,0 +1,26 @@
+# Running OfferSteps
+
+Install Node.js with npm, stable Rust with Cargo and the
+[Tauri platform prerequisites](https://v2.tauri.app/start/prerequisites/).
+Run these commands from the repository root.
+
+```sh
+npm ci
+npm run tauri -- dev
+```
+
+The desktop command starts Vite on 127.0.0.1:1420 and opens the Tauri window.
+Opening Vite alone does not provide the Rust commands or database.
+
+On macOS, build the ad hoc signed application and verify its signature:
+
+```sh
+npm run tauri -- build --bundles app
+codesign --verify --deep --strict src-tauri/target/release/bundle/macos/OfferSteps.app
+```
+
+Development and release builds currently share the same local database.
+On macOS its path is
+`~/Library/Application Support/com.theandreyzakharov.offersteps/offersteps.sqlite3`.
+Use synthetic data for development. For automated storage tests run
+`cargo test --manifest-path src-tauri/Cargo.toml` with in-memory fixtures.
