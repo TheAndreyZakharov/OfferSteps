@@ -101,3 +101,5 @@ td small {display:block;margin:4px 0 0}
 .backups>div>div {display:flex;gap:14px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}
 .backups small {margin:0 auto 0 0}
 .backups dialog {padding-top:24px}
+.archive-option {display:flex;align-items:center;gap:6px}
+.archive-option input {margin:0;width:auto;accent-color:var(--accent)}

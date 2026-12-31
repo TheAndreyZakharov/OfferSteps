@@ -7,14 +7,14 @@ import { invoke } from '@tauri-apps/api/core'
 import logo from '../assets/offersteps.svg'
 import './style.css'
 
-type Item = { id:number|null, company:string, position:string, status:string, notes:string, details:Details }
+type Item = { id:number|null, archived:boolean, company:string, position:string, status:string, notes:string, details:Details }
 const stages:Record<string,string> = {
   saved:'Сохранена', applied:'Отклик отправлен', review:'На рассмотрении',
   invited:'Приглашение', scheduled:'Интервью назначено', interviewed:'Интервью пройдено',
   waiting:'Ожидание ответа', task:'Тестовое задание', negotiation:'Переговоры',
   offer:'Получен оффер', accepted:'Оффер принят', declined:'Оффер отклонён',
   rejected:'Отказ работодателя', withdrawn:'Отказ кандидата', silent:'Нет ответа',
-  closed:'Закрыта', archived:'В архиве'
+  closed:'Закрыта'
 }
 document.body.innerHTML = `
 <aside><strong><img src="${logo}" width="32" alt="">OfferSteps</strong>
@@ -35,6 +35,7 @@ document.body.innerHTML = `
 <label>Компания<input id="company" required autofocus pattern=".*\\S.*"></label>
 <label>Должность<input id="position" required pattern=".*\\S.*"></label>
 <label>Статус<select id="status"></select></label>
+<label class="archive-option"><input type="checkbox" id="archived"> В архиве</label>
 <label>Заметки<textarea id="notes" rows="4"></textarea></label>
 <details id="steps"><summary>Этапы отбора</summary></details>
 <div id="details"></div>
@@ -46,6 +47,8 @@ const button = (id:string) => el<HTMLButtonElement>('#'+id)
 const steps = stageEditor(el<HTMLDetailsElement>("#steps"))
 const editor = detailsEditor(el('#details'))
 const modal = el<HTMLDialogElement>('#editor')
+const archiveOption=el<HTMLInputElement>('#archived')
+const events:Record<string,string>={...stages,archived:'Перенесена в архив',restored:'Возвращена из архива'}
 const status = el<HTMLSelectElement>('#status')
 const company = el<HTMLInputElement>('#company')
 const position = el<HTMLInputElement>('#position')
@@ -54,7 +57,7 @@ for(const [key,value] of Object.entries(stages)) status.add(new Option(value,key
 const filter=el<HTMLSelectElement>('#filter')
 const sort=el<HTMLSelectElement>('#sort')
 const search=el<HTMLInputElement>('#search')
-for(const [key,value] of Object.entries(stages)) if(key!=='archived') filter.add(new Option(value,key))
+for(const [key,value] of Object.entries(stages)) filter.add(new Option(value,key))
 let timer=0
 function refresh(){
   offset=0
@@ -67,7 +70,7 @@ search.oninput=()=>{
 }
 let archived=false, offset=0, request=0
 let current:number|null=null
-function edit(item:Item={id:null,company:'',position:'',status:'saved',notes:'',details:{}}){
+function edit(item:Item={id:null,archived:false,company:'',position:'',status:'saved',notes:'',details:{}}){
   current=item.id
   editor.reset(item.details)
   void steps.reset(item.id)
@@ -75,6 +78,7 @@ function edit(item:Item={id:null,company:'',position:'',status:'saved',notes:'',
   company.value=item.company
   position.value=item.position
   notes.value=item.notes
+  archiveOption.checked=item.archived
   status.value=item.status
   button('delete').hidden=!current
   el('#history').hidden=!current
@@ -84,7 +88,7 @@ function edit(item:Item={id:null,company:'',position:'',status:'saved',notes:'',
     if(current!==item.id)return
     el('ol').replaceChildren(...rows.map(([time,key])=>{
       const li=document.createElement('li')
-      li.textContent=new Date(time*1000).toLocaleString('ru')+' · '+stages[key]
+      li.textContent=new Date(time*1000).toLocaleString('ru')+' · '+events[key]
       return li
     }))
   }).catch(()=>el('ol').textContent='Ошибка загрузки истории')
@@ -101,9 +105,9 @@ async function load(){
   button('archive').ariaPressed=String(archived)
   const panel=el('section')
   try{
-    filter.hidden=archived
+    filter.hidden=false
     const {items:rows,total}=await invoke<{items:Item[],total:number}>('list',{filter:{
-      offset,archived,status:archived?'':filter.value,query:search.value,sort:sort.value
+      offset,archived,status:filter.value,query:search.value,sort:sort.value
     }})
     if(seq!==request)return
     el('h1').textContent+=' · '+total
@@ -113,7 +117,7 @@ async function load(){
     button('prev').disabled=!offset
     button('next').disabled=offset+rows.length>=total
     if(!rows.length){
-      if(search.value.trim()||(!archived&&filter.value)){
+      if(search.value.trim()||filter.value){
         panel.innerHTML='<article>Ничего не найдено<p><button>Сбросить фильтры</button></p></article>'
         el('article button').onclick=()=>{search.value=filter.value='';refresh()}
         return
@@ -192,9 +196,9 @@ async function update(deleting:boolean){
   try{
     if(deleting)await invoke('remove',{id:current})
     else{
-      await invoke('save',{stages:steps.read(),item:{id:current,company:company.value,position:position.value,status:status.value,notes:notes.value,details:editor.read()}})
-      if(!current || archived!==(status.value==='archived')){offset=0;search.value=filter.value=''}
-      archived=status.value==='archived'
+      await invoke('save',{stages:steps.read(),item:{id:current,archived:archiveOption.checked,company:company.value,position:position.value,status:status.value,notes:notes.value,details:editor.read()}})
+      if(!current || archived!==archiveOption.checked){offset=0;search.value=filter.value=''}
+      archived=archiveOption.checked
     }
     modal.close()
     if(schedule.root.isConnected)await schedule.refresh()

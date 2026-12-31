@@ -23,7 +23,7 @@ pub(super) fn query(db: &Connection, start: &str, end: &str) -> rusqlite::Result
             SELECT id FROM stage_versions WHERE application_id=a.id ORDER BY id DESC LIMIT 1
          )
          CROSS JOIN json_each(v.snapshot) j
-         WHERE a.status!='archived' AND j.value->>'state'!='skipped'
+         WHERE a.archived=0 AND j.value->>'state'!='skipped'
            AND j.value->>'scheduled'>=?1 AND j.value->>'scheduled'<?2
          ORDER BY 5, a.id, j.key",
     )?;
@@ -55,7 +55,7 @@ pub async fn schedule(
 fn calendar_uses_latest_version_and_half_open_local_dates() {
     let mut db = Connection::open_in_memory().unwrap();
     crate::migrate(&mut db).unwrap();
-    db.execute_batch(r#"INSERT INTO applications(company,position,status) VALUES('A','X','saved'),('B','Y','archived');
+    db.execute_batch(r#"INSERT INTO applications(company,position,status) VALUES('A','X','saved'),('B','Y','saved'); UPDATE applications SET archived=1 WHERE id=2;
     INSERT INTO stage_versions(application_id,snapshot) VALUES
     (1,'[{"name":"old","scheduled":"2026-12-31T10:00","state":"scheduled"}]'),
     (2,'[{"name":"archived","scheduled":"2026-12-31T11:00","state":"scheduled"}]'),

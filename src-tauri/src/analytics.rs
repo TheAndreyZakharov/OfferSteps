@@ -30,9 +30,9 @@ pub(super) fn calculate(conn: &Connection) -> rusqlite::Result<Metrics> {
     SELECT count(*),count(*) FILTER(WHERE applied),
       count(*) FILTER(WHERE invited),count(*) FILTER(WHERE interviewed),
       count(*) FILTER(WHERE offered),count(*) FILTER(WHERE accepted),
-      count(*) FILTER(WHERE a.status='rejected'),
-      count(*) FILTER(WHERE a.status IN ('withdrawn','declined')),
-      count(*) FILTER(WHERE a.status='silent')
+      count(*) FILTER(WHERE a.archived=0 AND a.status='rejected'),
+      count(*) FILTER(WHERE a.archived=0 AND a.status IN ('withdrawn','declined')),
+      count(*) FILTER(WHERE a.archived=0 AND a.status='silent')
     FROM applications a LEFT JOIN flags f ON f.application_id=a.id",
         [],
         |row| {

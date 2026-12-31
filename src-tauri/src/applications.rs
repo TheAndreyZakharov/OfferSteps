@@ -11,6 +11,8 @@ pub struct Application {
     status: String,
     notes: String,
     #[serde(default)]
+    archived: bool,
+    #[serde(default)]
     details: Details,
 }
 
@@ -75,7 +77,7 @@ fn page(conn: &Connection, filter: Filter) -> rusqlite::Result<Page> {
         "oldest" => "id ASC",
         _ => "id DESC",
     };
-    let predicate = "(status='archived')=?1 AND (?2='' OR status=?2)
+    let predicate = "archived=?1 AND (?2='' OR status=?2)
       AND (?3='' OR instr(fold(company || char(10) || position || char(10) || notes || char(10) || source || char(10) || location || char(10) || recruiter || char(10) || grade),?3)>0)";
     let query = filter.query.trim().to_lowercase();
     let total = conn.query_row(
@@ -141,11 +143,12 @@ fn write(
         item.status,
         item.notes
     ];
-    let (id, changed) = if let Some(id) = item.id {
-        let old: String =
-            tx.query_row("SELECT status FROM applications WHERE id=?", [id], |r| {
-                r.get(0)
-            })?;
+    let (id, changed, was_archived) = if let Some(id) = item.id {
+        let (old, was_archived): (String, bool) = tx.query_row(
+            "SELECT status,archived FROM applications WHERE id=?",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
         tx.execute(
             "UPDATE applications SET company=?,position=?,status=?,notes=? WHERE id=?",
             params![
@@ -156,21 +159,32 @@ fn write(
                 id
             ],
         )?;
-        (id, old != item.status)
+        (id, old != item.status, was_archived)
     } else {
         tx.execute(
             "INSERT INTO applications(company,position,status,notes) VALUES(?,?,?,?)",
             values,
         )?;
-        (tx.last_insert_rowid(), true)
+        (tx.last_insert_rowid(), true, false)
     };
     let d = item.details;
-    tx.execute("UPDATE applications SET grade=?,url=?,description=?,source=?,applied_on=?,resume=?,salary_min=?,salary_max=?,expected=?,currency=?,work_mode=?,location=?,recruiter=?,last_contact=?,rating=?,company_rating=?,outcome=?,reason=? WHERE id=?",
-        params![d.grade,d.url,d.description,d.source,d.applied_on,d.resume,d.salary_min,d.salary_max,d.expected,d.currency,d.work_mode,d.location,d.recruiter,d.last_contact,d.rating,d.company_rating,d.outcome,d.reason,id])?;
+    tx.execute("UPDATE applications SET grade=?,url=?,description=?,source=?,applied_on=?,resume=?,salary_min=?,salary_max=?,expected=?,currency=?,work_mode=?,location=?,recruiter=?,last_contact=?,rating=?,company_rating=?,outcome=?,reason=?,archived=? WHERE id=?",
+        params![d.grade,d.url,d.description,d.source,d.applied_on,d.resume,d.salary_min,d.salary_max,d.expected,d.currency,d.work_mode,d.location,d.recruiter,d.last_contact,d.rating,d.company_rating,d.outcome,d.reason,item.archived,id])?;
     if changed {
         tx.execute(
             "INSERT INTO events(application_id,status) VALUES(?,?)",
             params![id, item.status],
+        )?;
+    }
+    if was_archived != item.archived {
+        let event = if item.archived {
+            "archived"
+        } else {
+            "restored"
+        };
+        tx.execute(
+            "INSERT INTO events(application_id,status) VALUES(?,?)",
+            params![id, event],
         )?;
     }
     if let Some(edit) = stages {
@@ -195,6 +209,7 @@ pub fn save(
     if item.company.trim().is_empty()
         || item.position.trim().is_empty()
         || item.status.trim().is_empty()
+        || matches!(item.status.as_str(), "archived" | "restored")
     {
         return Err("Missing fields".into());
     }
@@ -230,6 +245,7 @@ fn tracks_status_changes_only() {
         position: "B".into(),
         status: status.into(),
         notes: String::new(),
+        archived: false,
         details: Details::default(),
     };
     let id = write(&mut db, item(None, "saved"), None).unwrap();
@@ -255,6 +271,7 @@ fn invalid_salary_rolls_back_the_entire_change() {
         position: "B".into(),
         status: if id.is_none() { "saved" } else { "applied" }.into(),
         notes: String::new(),
+        archived: false,
         details: Details {
             salary_min: Some(100),
             salary_max: Some(maximum),
@@ -318,7 +335,7 @@ fn editor_payload_is_atomic_with_stage_versions() {
     assert_eq!(row, ("saved".into(), 150, "Sample question".into(), 1));
 }
 
-const SELECT_APPLICATION:&str="SELECT id,company,position,status,notes,grade,url,description,source,applied_on,resume,salary_min,salary_max,expected,currency,work_mode,location,recruiter,last_contact,rating,company_rating,outcome,reason";
+const SELECT_APPLICATION:&str="SELECT id,company,position,status,notes,grade,url,description,source,applied_on,resume,salary_min,salary_max,expected,currency,work_mode,location,recruiter,last_contact,rating,company_rating,outcome,reason,archived";
 
 fn read_application(r: &rusqlite::Row<'_>) -> rusqlite::Result<Application> {
     Ok(Application {
@@ -327,6 +344,7 @@ fn read_application(r: &rusqlite::Row<'_>) -> rusqlite::Result<Application> {
         position: r.get(2)?,
         status: r.get(3)?,
         notes: r.get(4)?,
+        archived: r.get(23)?,
         details: Details {
             grade: r.get(5)?,
             url: r.get(6)?,
@@ -422,4 +440,40 @@ fn measure_local_workload() {
         let entries = super::calendar::query(&db, "2026-01-01", "2026-02-01").unwrap();
         assert_eq!(entries.len(), 867);
     });
+}
+
+#[test]
+fn archiving_preserves_status_and_records_both_transitions() {
+    let mut db = Connection::open_in_memory().unwrap();
+    super::migrate(&mut db).unwrap();
+    let item = |id, archived| Application {
+        id,
+        archived,
+        company: "A".into(),
+        position: "B".into(),
+        status: "offer".into(),
+        notes: String::new(),
+        details: Details::default(),
+    };
+    let id = write(&mut db, item(None, false), None).unwrap();
+    write(&mut db, item(Some(id), true), None).unwrap();
+    let filter = |archived| Filter {
+        archived,
+        offset: 0,
+        query: String::new(),
+        status: "offer".into(),
+        sort: String::new(),
+    };
+    assert_eq!(page(&db, filter(false)).unwrap().total, 0);
+    assert_eq!(page(&db, filter(true)).unwrap().items[0].status, "offer");
+    write(&mut db, item(Some(id), false), None).unwrap();
+    assert_eq!(page(&db, filter(false)).unwrap().total, 1);
+    let events = db
+        .query_row(
+            "SELECT group_concat(status,',') FROM (SELECT status FROM events ORDER BY id)",
+            [],
+            |r| r.get::<_, String>(0),
+        )
+        .unwrap();
+    assert_eq!(events, "offer,archived,restored");
 }

@@ -29,7 +29,7 @@ fn migrate(db: &mut Connection) -> rusqlite::Result<()> {
         CREATE INDEX events_application ON events(application_id, id);
         PRAGMA user_version = 1;",
         )?,
-        1..=3 => (),
+        1..=4 => (),
         _ => return Err(rusqlite::Error::InvalidQuery),
     }
     if version < 2 {
@@ -37,6 +37,9 @@ fn migrate(db: &mut Connection) -> rusqlite::Result<()> {
     }
     if version < 3 {
         tx.execute_batch(include_str!("003_stages.sql"))?;
+    }
+    if version < 4 {
+        tx.execute_batch(include_str!("004_archive.sql"))?;
     }
     tx.commit()
 }
@@ -100,4 +103,32 @@ fn upgrades_first_release_without_losing_history() {
       PRAGMA user_version=1;").unwrap();
     migrate(&mut db).unwrap();
     assert_eq!(db.query_row("SELECT count(*) FROM applications a JOIN events e ON a.id=e.application_id WHERE notes='keep' AND rating IS NULL AND grade=''",[],|r|r.get::<_,i64>(0)).unwrap(),1);
+}
+
+#[test]
+fn archive_migration_recovers_last_real_status() {
+    let db = Connection::open_in_memory().unwrap();
+    db.execute_batch(
+        "CREATE TABLE applications(id INTEGER PRIMARY KEY,status TEXT);
+       CREATE TABLE events(application_id INTEGER,status TEXT);
+       INSERT INTO applications VALUES(1,'archived'),(2,'archived'),(3,'closed');
+       INSERT INTO events VALUES(1,'saved'),(1,'offer'),(1,'archived'),(2,'archived');",
+    )
+    .unwrap();
+    db.execute_batch(include_str!("004_archive.sql")).unwrap();
+    let rows = db
+        .prepare("SELECT status,archived FROM applications ORDER BY id")
+        .unwrap()
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .unwrap();
+    assert_eq!(
+        rows,
+        vec![
+            ("offer".into(), true),
+            ("saved".into(), true),
+            ("closed".into(), false)
+        ]
+    );
 }
