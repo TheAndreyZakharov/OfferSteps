@@ -65,3 +65,13 @@ form .primary {margin-left:auto}
 .metrics div {display:grid;grid-template-columns: minmax(175px,32%) 1fr 60px;align-items:center;gap:14px;padding:10px 0}
 .metrics b {text-align:right;font-variant-numeric:tabular-nums}
 .metrics progress {width:100%;accent-color:var(--accent)}
+dialog {width:min(560px,92vw);max-height:90vh;padding:0 24px}
+dialog header,dialog footer {position:sticky;z-index:1;background:var(--bg);padding:16px 0}
+dialog header {top:0;border-bottom:1px solid var(--line)}
+dialog footer {bottom:0;border-top:1px solid var(--line)}
+dialog input,dialog textarea {scroll-margin:88px}
+#details details {border-bottom:1px solid var(--line);padding-bottom:12px}
+#details summary {font-weight:600}
+#details details div {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
+.wide {grid-column:1/-1}
+td small {display:block;margin:4px 0 0}

@@ -9,7 +9,8 @@ type Database = Mutex<Connection>;
 fn migrate(db: &mut Connection) -> rusqlite::Result<()> {
     db.pragma_update(None, "foreign_keys", true)?;
     let tx = db.transaction()?;
-    match tx.pragma_query_value(None, "user_version", |row| row.get::<_, i32>(0))? {
+    let version = tx.pragma_query_value(None, "user_version", |row| row.get::<_, i32>(0))?;
+    match version {
         0 => tx.execute_batch(
             "CREATE TABLE applications (
             id INTEGER PRIMARY KEY,
@@ -28,8 +29,11 @@ fn migrate(db: &mut Connection) -> rusqlite::Result<()> {
         CREATE INDEX events_application ON events(application_id, id);
         PRAGMA user_version = 1;",
         )?,
-        1 => (),
+        1 | 2 => (),
         _ => return Err(rusqlite::Error::InvalidQuery),
+    }
+    if version < 2 {
+        tx.execute_batch(include_str!("002_details.sql"))?;
     }
     tx.commit()
 }
@@ -74,4 +78,16 @@ fn migration_preserves_existing_records() {
             .unwrap(),
         1
     );
+}
+
+#[test]
+fn upgrades_first_release_without_losing_history() {
+    let mut db = Connection::open_in_memory().unwrap();
+    db.execute_batch("CREATE TABLE applications(id INTEGER PRIMARY KEY,company TEXT,position TEXT,status TEXT,notes TEXT,created_at INTEGER);
+      CREATE TABLE events(application_id INTEGER,status TEXT);
+      INSERT INTO applications VALUES(7,'A','B','saved','keep',1);
+      INSERT INTO events VALUES(7,'saved');
+      PRAGMA user_version=1;").unwrap();
+    migrate(&mut db).unwrap();
+    assert_eq!(db.query_row("SELECT count(*) FROM applications a JOIN events e ON a.id=e.application_id WHERE notes='keep' AND rating IS NULL AND grade=''",[],|r|r.get::<_,i64>(0)).unwrap(),1);
 }

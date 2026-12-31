@@ -10,6 +10,31 @@ pub struct Application {
     position: String,
     status: String,
     notes: String,
+    #[serde(default)]
+    details: Details,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Details {
+    grade: String,
+    url: String,
+    description: String,
+    source: String,
+    applied_on: String,
+    resume: String,
+    salary_min: Option<i64>,
+    salary_max: Option<i64>,
+    expected: Option<i64>,
+    currency: String,
+    work_mode: String,
+    location: String,
+    recruiter: String,
+    last_contact: String,
+    rating: Option<i64>,
+    company_rating: Option<i64>,
+    outcome: String,
+    reason: String,
 }
 fn with_db<T>(
     db: State<Database>,
@@ -45,11 +70,13 @@ fn page(conn: &Connection, filter: Filter) -> rusqlite::Result<Page> {
     let order = match filter.sort.as_str() {
         "company" => "fold(company),id DESC",
         "position" => "fold(position),id DESC",
+        "rating" => "rating DESC,id DESC",
+        "applied_on" => "applied_on DESC,id DESC",
         "oldest" => "id ASC",
         _ => "id DESC",
     };
     let predicate = "(status='archived')=?1 AND (?2='' OR status=?2)
-      AND (?3='' OR instr(fold(company || char(10) || position || char(10) || notes),?3)>0)";
+      AND (?3='' OR instr(fold(company || char(10) || position || char(10) || notes || char(10) || source || char(10) || location || char(10) || recruiter || char(10) || grade),?3)>0)";
     let query = filter.query.trim().to_lowercase();
     let total = conn.query_row(
         &format!("SELECT count(*) FROM applications WHERE {predicate}"),
@@ -57,7 +84,7 @@ fn page(conn: &Connection, filter: Filter) -> rusqlite::Result<Page> {
         |r| r.get(0),
     )?;
     let mut stmt = conn.prepare(&format!(
-        "SELECT id,company,position,status,notes FROM applications
+        "SELECT id,company,position,status,notes,grade,url,description,source,applied_on,resume,salary_min,salary_max,expected,currency,work_mode,location,recruiter,last_contact,rating,company_rating,outcome,reason FROM applications
         WHERE {predicate} ORDER BY {order} LIMIT 100 OFFSET ?4"
     ))?;
     let rows = stmt.query_map(
@@ -69,6 +96,26 @@ fn page(conn: &Connection, filter: Filter) -> rusqlite::Result<Page> {
                 position: r.get(2)?,
                 status: r.get(3)?,
                 notes: r.get(4)?,
+                details: Details {
+                    grade: r.get(5)?,
+                    url: r.get(6)?,
+                    description: r.get(7)?,
+                    source: r.get(8)?,
+                    applied_on: r.get(9)?,
+                    resume: r.get(10)?,
+                    salary_min: r.get(11)?,
+                    salary_max: r.get(12)?,
+                    expected: r.get(13)?,
+                    currency: r.get(14)?,
+                    work_mode: r.get(15)?,
+                    location: r.get(16)?,
+                    recruiter: r.get(17)?,
+                    last_contact: r.get(18)?,
+                    rating: r.get(19)?,
+                    company_rating: r.get(20)?,
+                    outcome: r.get(21)?,
+                    reason: r.get(22)?,
+                },
             })
         },
     )?;
@@ -141,6 +188,9 @@ fn write(conn: &mut Connection, item: Application) -> rusqlite::Result<i64> {
         )?;
         (tx.last_insert_rowid(), true)
     };
+    let d = item.details;
+    tx.execute("UPDATE applications SET grade=?,url=?,description=?,source=?,applied_on=?,resume=?,salary_min=?,salary_max=?,expected=?,currency=?,work_mode=?,location=?,recruiter=?,last_contact=?,rating=?,company_rating=?,outcome=?,reason=? WHERE id=?",
+        params![d.grade,d.url,d.description,d.source,d.applied_on,d.resume,d.salary_min,d.salary_max,d.expected,d.currency,d.work_mode,d.location,d.recruiter,d.last_contact,d.rating,d.company_rating,d.outcome,d.reason,id])?;
     if changed {
         tx.execute(
             "INSERT INTO events(application_id,status) VALUES(?,?)",
@@ -191,6 +241,7 @@ fn tracks_status_changes_only() {
         position: "B".into(),
         status: status.into(),
         notes: String::new(),
+        details: Details::default(),
     };
     let id = write(&mut db, item(None, "saved")).unwrap();
     write(&mut db, item(Some(id), "saved")).unwrap();
@@ -203,4 +254,40 @@ fn tracks_status_changes_only() {
     db.execute("DELETE FROM applications", []).unwrap();
     assert_eq!(count(&db), 0);
     assert!(write(&mut db, item(Some(id), "offer")).is_err());
+}
+
+#[test]
+fn invalid_salary_rolls_back_the_entire_change() {
+    let mut db = Connection::open_in_memory().unwrap();
+    super::migrate(&mut db).unwrap();
+    let item = |id, maximum| Application {
+        id,
+        company: "A".into(),
+        position: "B".into(),
+        status: if id.is_none() { "saved" } else { "applied" }.into(),
+        notes: String::new(),
+        details: Details {
+            salary_min: Some(100),
+            salary_max: Some(maximum),
+            rating: Some(4),
+            source: "Referral".into(),
+            ..Default::default()
+        },
+    };
+    let id = write(&mut db, item(None, 200)).unwrap();
+    assert!(write(&mut db, item(Some(id), 50)).is_err());
+    let data = page(
+        &db,
+        Filter {
+            archived: false,
+            offset: 0,
+            query: "referral".into(),
+            status: "saved".into(),
+            sort: "rating".into(),
+        },
+    )
+    .unwrap();
+    assert_eq!(data.total, 1);
+    assert_eq!(data.items[0].details.salary_max, Some(200));
+    assert_eq!(data.items[0].details.rating, Some(4));
 }

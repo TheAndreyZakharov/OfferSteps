@@ -1,9 +1,10 @@
+import { detailsEditor, type Details } from './details'
 import { analytics } from './analytics'
 import { invoke } from '@tauri-apps/api/core'
 import logo from '../assets/offersteps.svg'
 import './style.css'
 
-type Item = { id:number|null, company:string, position:string, status:string, notes:string }
+type Item = { id:number|null, company:string, position:string, status:string, notes:string, details:Details }
 const stages:Record<string,string> = {
   saved:'Сохранена', applied:'Отклик отправлен', review:'На рассмотрении',
   invited:'Приглашение', scheduled:'Интервью назначено', interviewed:'Интервью пройдено',
@@ -21,7 +22,7 @@ document.body.innerHTML = `
 <div class="tools">
 <input id="search" type="search" placeholder="Поиск по вакансиям и заметкам" aria-label="Поиск">
 <select id="filter" aria-label="Статус"><option value="">Все статусы</option></select>
-<select id="sort" aria-label="Сортировка"><option value="newest">Сначала новые</option><option value="oldest">Сначала старые</option><option value="company">По компании</option><option value="position">По должности</option></select>
+<select id="sort" aria-label="Сортировка"><option value="newest">Сначала новые</option><option value="oldest">Сначала старые</option><option value="company">По компании</option><option value="position">По должности</option><option value="rating">По оценке</option><option value="applied_on">По дате отклика</option></select>
 </div>
 <section></section>
 <footer><button id="prev">← Назад</button><span></span><button id="next">Далее →</button></footer>
@@ -32,11 +33,13 @@ document.body.innerHTML = `
 <label>Должность<input id="position" required pattern=".*\\S.*"></label>
 <label>Статус<select id="status"></select></label>
 <label>Заметки<textarea id="notes" rows="4"></textarea></label>
-<details><summary>История статусов</summary><ol></ol></details>
+<div id="details"></div>
+<details id="history"><summary>История статусов</summary><ol></ol></details>
 <footer><button type="button" id="delete">Удалить</button><button class="primary">Сохранить</button></footer>
 </form></dialog>`
 const el = <T extends HTMLElement = HTMLElement>(selector:string) => document.querySelector<T>(selector)!
 const button = (id:string) => el<HTMLButtonElement>('#'+id)
+const editor = detailsEditor(el('#details'))
 const modal = el<HTMLDialogElement>('dialog')
 const status = el<HTMLSelectElement>('#status')
 const company = el<HTMLInputElement>('#company')
@@ -59,16 +62,17 @@ search.oninput=()=>{
 }
 let archived=false, offset=0, request=0
 let current:number|null=null
-function edit(item:Item={id:null,company:'',position:'',status:'saved',notes:''}){
+function edit(item:Item={id:null,company:'',position:'',status:'saved',notes:'',details:{}}){
   current=item.id
+  editor.reset(item.details)
   el('dialog h2').textContent=current?'Карточка вакансии':'Новая вакансия'
   company.value=item.company
   position.value=item.position
   notes.value=item.notes
   status.value=item.status
   button('delete').hidden=!current
-  el('details').hidden=!current
-  el<HTMLDetailsElement>('details').open=false
+  el('#history').hidden=!current
+  el<HTMLDetailsElement>('#history').open=false
   el('ol').replaceChildren()
   if(current) invoke<[number,string][]>('history',{id:current}).then(rows=>{
     if(current!==item.id)return
@@ -117,7 +121,11 @@ async function load(){
       const link=document.createElement('button')
       link.textContent=item.company
       row.insertCell().append(link)
-      row.insertCell().textContent=item.position
+      const role=row.insertCell()
+      role.textContent=item.position
+      const subtitle=document.createElement('small')
+      subtitle.textContent=[item.details.grade,item.details.location,item.details.rating?'★ '+item.details.rating:''].filter(Boolean).join(' · ')
+      if(subtitle.textContent)role.append(subtitle)
       const badge=document.createElement('span')
       badge.textContent=stages[item.status]
       badge.className=item.status
@@ -152,7 +160,7 @@ async function update(deleting:boolean){
   try{
     if(deleting)await invoke('remove',{id:current})
     else{
-      await invoke('save',{item:{id:current,company:company.value,position:position.value,status:status.value,notes:notes.value}})
+      await invoke('save',{item:{id:current,company:company.value,position:position.value,status:status.value,notes:notes.value,details:editor.read()}})
       if(!current || archived!==(status.value==='archived')){offset=0;search.value=filter.value=''}
       archived=status.value==='archived'
     }
