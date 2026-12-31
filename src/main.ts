@@ -159,7 +159,7 @@ async function openApplication(id:number,showSteps=false){
 const comparison=offers(stages,openApplication)
 const directory=companies(events,openApplication)
 const kanban=board(stages,openApplication)
-const schedule=calendar(id=>openApplication(id,true))
+const schedule=calendar(openApplication)
 const report=funnel(openApplication)
 function showPage(page:string,title:string){
   clearTimeout(timer)

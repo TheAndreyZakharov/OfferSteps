@@ -110,7 +110,7 @@ try {
   assert.equal(await page.locator('.dates button').count(),7)
   await page.locator('.calendar select').selectOption('day')
   await page.getByLabel('Вперёд').click()
-  await page.getByText('Нет запланированных этапов').waitFor()
+  await page.getByText('Нет запланированных событий').waitFor()
   await page.getByLabel('Назад',{exact:true}).first().click()
   await page.waitForSelector('.agenda button')
   await page.click('#backups')

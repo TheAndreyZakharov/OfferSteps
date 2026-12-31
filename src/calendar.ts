@@ -10,7 +10,7 @@ const shift = (date:Date,n:number) => new Date(date.getFullYear(),date.getMonth(
 const format = (date:Date,options:Intl.DateTimeFormatOptions) => date.toLocaleDateString('ru',options)
 const weekday = (date:Date) => (date.getDay()+6)%7
 
-export function calendar(open:(id:number)=>Promise<void>){
+export function calendar(open:(id:number,steps:boolean)=>Promise<void>){
   let focus = new Date()
   let mode:Mode='month'
   let revision=0
@@ -99,11 +99,11 @@ export function calendar(open:(id:number)=>Promise<void>){
     title.textContent=format(focus,{weekday:'long',day:'numeric',month:'long'})
     agenda.append(title)
     const selected=grouped.get(localDate(focus))??[]
-    if(!selected.length)agenda.append('Нет запланированных этапов')
+    if(!selected.length)agenda.append('Нет запланированных событий')
     for(const item of selected){
       const event=document.createElement('button')
       const time=document.createElement('time')
-      time.textContent=item.scheduled.slice(11,16)
+      time.textContent=item.state==='deadline'?'Весь день':item.scheduled.slice(11,16)
       const info=document.createElement('span')
       info.textContent=item.name+' · '+item.company
       const subtitle=document.createElement('small')
@@ -111,7 +111,7 @@ export function calendar(open:(id:number)=>Promise<void>){
       subtitle.textContent=[item.position,state,item.minutes?item.minutes+' мин':''].filter(Boolean).join(' · ')
       info.append(subtitle)
       event.append(time,info)
-      event.onclick=()=>void open(item.id)
+      event.onclick=()=>void open(item.id,item.state!=='deadline')
       agenda.append(event)
     }
   }

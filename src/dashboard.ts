@@ -3,7 +3,7 @@ import { invoke } from '@tauri-apps/api/core'
 type Dashboard={
   active:number, offers:number, awaiting:number,
   activity:[string,number][],
-  upcoming:{id:number,scheduled:string,name:string,company:string,position:string}[],
+  upcoming:{id:number,scheduled:string,state:string,name:string,company:string,position:string}[],
   recent:[number,string,string,string,number][]
 }
 
@@ -16,7 +16,7 @@ export async function dashboard(events:Record<string,string>,open:(id:number,ste
     <header><h2>Отклики за 14 дней</h2><b></b></header>
     <div class="activity"></div>
     <div class="columns">
-      <div><h3>Ближайшие этапы</h3></div>
+      <div><h3>Ближайшие события</h3></div>
       <div><h3>Последние статусы</h3></div>
     </div>`
   for(const [label,value] of Object.entries({'Активные процессы':data.active,'Ожидание ответа':data.awaiting,'Офферы на рассмотрении':data.offers})){
@@ -41,23 +41,25 @@ export async function dashboard(events:Record<string,string>,open:(id:number,ste
     root.querySelector('.activity')!.append(btn)
   }
   const [upcoming,recent]=root.querySelectorAll('.columns>div')
-  const link=(id:number,title:string,subtitle:string,time:Date,steps:boolean)=>{
+  const link=(id:number,title:string,subtitle:string,time:Date,steps:boolean,allDay=false)=>{
     const btn=document.createElement('button')
     const text=document.createElement('small')
     text.textContent=subtitle
     const when=document.createElement('time')
-    when.textContent=time.toLocaleString('ru',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})
+    when.textContent=time.toLocaleString('ru',{day:'numeric',month:'short',hour:allDay?undefined:'2-digit',minute:allDay?undefined:'2-digit'})
     btn.append(when,title,text)
     btn.onclick=()=>void open(id,steps)
     return btn
   }
   for(const event of data.upcoming){
-    upcoming.append(link(event.id,event.company+' · '+event.name,event.position,new Date(event.scheduled),true))
+    const deadline=event.state==='deadline'
+    upcoming.append(link(event.id,event.company+' · '+event.name,event.position,
+      new Date(event.scheduled+(deadline?'T12:00':'')),!deadline,deadline))
   }
   for(const [id,company,position,key,time] of data.recent){
     recent.append(link(id,company+' · '+events[key],position,new Date(time*1000),false))
   }
-  if(!data.upcoming.length)upcoming.append('Нет назначенных этапов')
+  if(!data.upcoming.length)upcoming.append('Нет ближайших событий')
   if(!data.recent.length)recent.append('Пока нет изменений')
   return root
 }

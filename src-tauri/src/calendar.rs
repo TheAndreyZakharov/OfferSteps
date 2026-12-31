@@ -25,7 +25,7 @@ pub(super) fn next(db: &Connection, start: &str) -> rusqlite::Result<Vec<Entry>>
 fn range(db: &Connection, start: &str, end: &str, upcoming: bool) -> rusqlite::Result<Vec<Entry>> {
     let mut stmt = db.prepare(
         "SELECT a.id,a.company,a.position,
-            j.value->>'name', j.value->>'scheduled', j.value->>'minutes', j.value->>'state'
+            j.value->>'name', j.value->>'scheduled', j.value->>'minutes', j.value->>'state',j.key
          FROM applications a
          JOIN stage_versions v ON v.id=(
             SELECT id FROM stage_versions WHERE application_id=a.id ORDER BY id DESC LIMIT 1
@@ -35,7 +35,12 @@ fn range(db: &Connection, start: &str, end: &str, upcoming: bool) -> rusqlite::R
            AND j.value->>'scheduled'>=?1 AND j.value->>'scheduled'<?2
            AND (NOT ?3 OR (j.value->>'state' IN ('pending','scheduled')
              AND a.status NOT IN ('closed','rejected','withdrawn','accepted','declined')))
-         ORDER BY 5, a.id, j.key LIMIT CASE WHEN ?3 THEN 5 ELSE -1 END",
+         UNION ALL
+         SELECT a.id,a.company,a.position,'Ответить на оффер',o.deadline,NULL,'deadline',0
+         FROM offers o JOIN applications a ON a.id=o.application_id
+         WHERE a.archived=0 AND a.status='offer'
+           AND o.deadline>=substr(?1,1,10) AND o.deadline<?2
+         ORDER BY 5,1,8 LIMIT CASE WHEN ?3 THEN 5 ELSE -1 END",
     )?;
     let entries = stmt.query_map(rusqlite::params![start, end, upcoming], |r| {
         Ok(Entry {
@@ -81,4 +86,22 @@ fn calendar_uses_latest_version_and_half_open_local_dates() {
         query(&db, "2027-01-01", "2027-02-01").unwrap()[0].name,
         "new"
     );
+}
+
+#[test]
+fn offer_deadlines_last_through_the_entire_local_day() {
+    let mut db = Connection::open_in_memory().unwrap();
+    crate::migrate(&mut db).unwrap();
+    db.execute_batch(
+        "INSERT INTO applications(company,position,status) VALUES('A','Engineer','offer');
+        INSERT INTO events(application_id,status) VALUES(1,'offer');
+        UPDATE offers SET deadline='2027-01-01';",
+    )
+    .unwrap();
+    assert_eq!(next(&db, "2027-01-01T23:59").unwrap()[0].state, "deadline");
+    assert!(next(&db, "2027-01-02T00:00").unwrap().is_empty());
+    assert_eq!(query(&db, "2027-01-01", "2027-01-02").unwrap().len(), 1);
+    db.execute("UPDATE applications SET status='accepted'", [])
+        .unwrap();
+    assert!(query(&db, "2027-01-01", "2027-01-02").unwrap().is_empty());
 }
