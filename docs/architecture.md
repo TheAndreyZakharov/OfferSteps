@@ -2,13 +2,23 @@
 
 ## Desktop application
 
-Use Rust for application logic and storage, and [Slint with Winit](https://docs.slint.dev/latest/docs/slint/guide/backends-and-renderers/backend_winit/)
-for the UI on macOS, Windows and Linux. No browser, WebView or local HTTP server
-is required. Keep UI components separate from domain rules and database queries.
+| Layer | Technology |
+| --- | --- |
+| Desktop window | Tauri 2 with the system WebView on macOS, Windows and Linux |
+| Application logic and analytics | Rust |
+| User interface | HTML5, CSS3 and vanilla TypeScript |
+| Transitions and animations | CSS and the Web Animations API |
+| Charts and illustrations | SVG and Canvas |
+| Local database | SQLite via rusqlite |
+| Build tools | Vite for the frontend and Cargo for Rust |
 
-Prototype the editable table on macOS first. Compare software and GPU rendering
-on high-resolution displays before selecting a renderer. Check scrolling,
-keyboard navigation, text editing and accessibility alongside resource use.
+Bundle frontend assets with the application so release builds run offline
+without a development server. The UI calls Rust through Tauri commands.
+Keep domain rules and database access in Rust.
+
+Prototype the editable table and an interactive chart on macOS first.
+Check scrolling, transitions, keyboard navigation, editing and accessibility
+in each platform's WebView. Respect the system's reduced motion preference.
 
 ## Local storage
 
@@ -33,9 +43,12 @@ Initial release-build targets per architecture, pending measurement on each OS
 with 10,000 synthetic applications and 100,000 stage events:
 
 - Installed app up to 30 MiB excluding user data and backups.
-- Idle app memory up to 80 MiB across all app processes and CPU below 1% of
+- Idle app memory up to 80 MiB including WebView processes and CPU below 1% of
   one core averaged over 60 seconds with the table open.
 - First usable table within one second of launch on the reference machine.
+
+Target 60 fps during scrolling and transitions, and 120 fps where supported.
+Measure frame times and dropped frames on each platform.
 
 Render visible rows only, fetch bounded pages, index common filters and compute
 aggregates in SQL off the UI thread. Schedule reminders without continuous polling.

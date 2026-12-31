@@ -513,9 +513,8 @@ Apple Human Interface Guidelines.
   должны быть на английском языке.
 - Документация и комментарии к коду — на английском языке.
 
-Конкретный технологический стек определяется отдельно
-с учётом требований к производительности, кроссплатформенности
-и качеству пользовательского интерфейса.
+The agreed technology stack and performance targets are documented
+in [Technical design](architecture.md).
 
 ## 12. Git и правила коммитов
 
