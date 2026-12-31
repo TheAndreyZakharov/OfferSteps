@@ -107,3 +107,42 @@ comparison). The **Completed interviews** card counts completed interview
 entries even if duration is missing; the time cards require measured
 minutes. Selecting a time card opens distinct applications contributing to
 that measure, not one duplicate row per interview.
+
+## Visual funnel and current application map
+
+The funnel's tapered bands use width at their top edge proportional to each
+historical milestone count. A band can widen again when a card records a
+later milestone without an earlier event. The adjacent percentage is based
+on evidence in recorded event order, not on a subtraction of two counts.
+Hover or focus a band for its exact count/share and adjacent conversion;
+select it to open its paginated application list.
+
+The second graph answers a different question: **where are submitted
+applications now?** Each card occurs exactly once, including archived and
+finished records. The current status maps to an explicit phase: applied or
+under review; invited or interview scheduled; interview completed, feedback
+pending, test assignment or negotiation; offer decision; accepted offer.
+Saved or custom statuses without an explicit phase form their own group.
+For finished or archived cards, the graph uses their last known recorded
+phase (the submission itself is evidence of the first phase); acceptance
+and decline identify the offer phases directly. These counts are not
+inferred from gaps in cumulative milestones.
+
+In active, classified phases the date rule uses the latest recorded
+submission day, status event (excluding archive/restore), stage-list
+revision or explicitly recorded last-contact date, ignoring future activity
+dates. With no incomplete dated stage or decision deadline, a card enters
+**No updates** after at least the selected number of local calendar days
+(default 14). This is a review signal, not proof that an employer stalled.
+An incomplete stage or offer deadline dated today or later is shown as
+**Upcoming date**, not stale. A past date without a recorded completion
+is shown separately as **Past date, not marked done**. If several incomplete
+stages have dates, the earliest is checked. Terminal outcomes and archive
+remain separate from these active states.
+
+Each full dot represents one submitted card for cohorts of up to 200;
+above that size, the graph prints a shared applications-per-dot scale and
+uses proportionally filled final dots for remainders. Exact counts remain
+visible at every phase and state, regardless of dot scale. Selecting a
+group opens its contributing cards, using the same period, source, résumé,
+threshold and local as-of date as the chart.

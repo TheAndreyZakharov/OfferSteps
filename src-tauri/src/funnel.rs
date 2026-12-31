@@ -42,6 +42,8 @@ pub struct Filter {
     until: String,
     source: Option<String>,
     resume: Option<String>,
+    #[serde(rename = "attentionDays")]
+    attention_days: Option<u32>,
 }
 
 #[derive(Deserialize, Serialize, Debug, Default)]
@@ -64,6 +66,7 @@ pub struct Report {
     rejected: u32,
     withdrawn: u32,
     silent: u32,
+    progress: Progress,
 }
 
 impl Filter {
@@ -110,7 +113,65 @@ pub(super) fn milestone_counts(db: &Connection) -> rusqlite::Result<[u32; 5]> {
     )
 }
 
+const PROGRESS: &str = include_str!("funnel_progress.sql");
+
+#[derive(Serialize, Default)]
+struct Progress {
+    as_of: String,
+    attention_days: u32,
+    rows: Vec<ProgressCount>,
+}
+
+#[derive(Serialize)]
+struct ProgressCount {
+    phase: usize,
+    bucket: String,
+    count: u32,
+}
+
+fn as_of(db: &Connection, value: Option<&str>) -> rusqlite::Result<String> {
+    match value {
+        Some(day) if crate::validation::day(day) => Ok(day.to_owned()),
+        Some(_) => Err(rusqlite::Error::InvalidQuery),
+        None => db.query_row("SELECT date('now','localtime')", [], |r| r.get(0)),
+    }
+}
+fn threshold(f: &Filter) -> rusqlite::Result<u32> {
+    let days = f.attention_days.unwrap_or(14);
+    if (1..=365).contains(&days) {
+        Ok(days)
+    } else {
+        Err(rusqlite::Error::InvalidQuery)
+    }
+}
+
+fn progress(db: &Connection, f: &Filter, today: &str) -> rusqlite::Result<Progress> {
+    let days = threshold(f)?;
+    let mut stmt=db.prepare(&format!("{COHORT}{PROGRESS} SELECT phase,bucket,count(*) FROM classified GROUP BY phase,bucket ORDER BY phase,bucket"))?;
+    let rows = stmt
+        .query_map(
+            params![f.from, f.until, f.source, f.resume, today, days],
+            |r| {
+                Ok(ProgressCount {
+                    phase: r.get(0)?,
+                    bucket: r.get(1)?,
+                    count: r.get(2)?,
+                })
+            },
+        )?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(Progress {
+        as_of: today.into(),
+        attention_days: days,
+        rows,
+    })
+}
+
 pub(super) fn calculate(db: &Connection, f: &Filter) -> rusqlite::Result<Report> {
+    calculate_at(db, f, &as_of(db, None)?)
+}
+
+fn calculate_at(db: &Connection, f: &Filter, today: &str) -> rusqlite::Result<Report> {
     let sql=format!("{COHORT} SELECT {MILESTONES},
       count(*) FILTER(WHERE invitation_id<last_interview_id),count(*) FILTER(WHERE interview_id<offer_id),
       count(*) FILTER(WHERE NOT archived AND status NOT IN ('closed','rejected','withdrawn','declined','accepted','silent')),
@@ -140,7 +201,12 @@ pub(super) fn calculate(db: &Connection, f: &Filter) -> rusqlite::Result<Report>
             resume_total: row.get(12)?,
             sources: groups(13)?,
             resumes: groups(14)?,
+            progress: Progress::default(),
         })
+    })
+    .and_then(|mut report| {
+        report.progress = progress(db, f, today)?;
+        Ok(report)
     })
 }
 
@@ -181,6 +247,12 @@ pub struct Member {
     company: String,
     position: String,
     applied: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    status: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_activity: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    planned_day: Option<String>,
 }
 
 fn members(db: &Connection, f: &Filter, step: usize, offset: u32) -> rusqlite::Result<Vec<Member>> {
@@ -197,6 +269,9 @@ fn members(db: &Connection, f: &Filter, step: usize, offset: u32) -> rusqlite::R
             company: r.get(1)?,
             position: r.get(2)?,
             applied: r.get(3)?,
+            status: None,
+            last_activity: None,
+            planned_day: None,
         })
     })?;
     rows.collect()
@@ -207,14 +282,83 @@ pub async fn funnel(db: State<'_, Database>, filter: Filter) -> Result<Report, S
     crate::db_tasks::run_db(db, move |conn| calculate(conn, &filter)).await
 }
 
+fn progress_members(
+    db: &Connection,
+    f: &Filter,
+    step: usize,
+    bucket: &str,
+    today: &str,
+    offset: u32,
+) -> rusqlite::Result<Vec<Member>> {
+    if step > 5
+        || !matches!(
+            bucket,
+            "active"
+                | "stale"
+                | "scheduled"
+                | "overdue"
+                | "accepted"
+                | "rejected"
+                | "withdrawn"
+                | "silent"
+                | "closed"
+                | "archived"
+                | "unmapped"
+        )
+    {
+        return Err(rusqlite::Error::InvalidQuery);
+    }
+    let mut stmt=db.prepare(&format!("{COHORT}{PROGRESS}
+       SELECT id,company,position,applied,status,nullif(last_activity,''),planned_day FROM classified
+       WHERE phase=?7 AND bucket=?8 ORDER BY applied DESC,id DESC LIMIT 50 OFFSET ?9"))?;
+    let rows = stmt.query_map(
+        params![
+            f.from,
+            f.until,
+            f.source,
+            f.resume,
+            today,
+            threshold(f)?,
+            step,
+            bucket,
+            offset
+        ],
+        |r| {
+            Ok(Member {
+                id: r.get(0)?,
+                company: r.get(1)?,
+                position: r.get(2)?,
+                applied: r.get(3)?,
+                status: r.get(4)?,
+                last_activity: r.get(5)?,
+                planned_day: r.get(6)?,
+            })
+        },
+    )?;
+    rows.collect()
+}
+
 #[tauri::command]
 pub async fn funnel_members(
     db: State<'_, Database>,
     filter: Filter,
     step: usize,
     offset: u32,
+    bucket: Option<String>,
+    as_of: Option<String>,
 ) -> Result<Vec<Member>, String> {
-    crate::db_tasks::run_db(db, move |conn| members(conn, &filter, step, offset)).await
+    crate::db_tasks::run_db(db, move |conn| match bucket {
+        Some(bucket) => progress_members(
+            conn,
+            &filter,
+            step,
+            &bucket,
+            &self::as_of(conn, as_of.as_deref())?,
+            offset,
+        ),
+        None => members(conn, &filter, step, offset),
+    })
+    .await
 }
 
 #[test]
@@ -238,6 +382,7 @@ fn compares_only_recorded_applications_and_distinct_milestones() {
         until: "2026-01-11".into(),
         source: Some("Board".into()),
         resume: None,
+        attention_days: None,
     };
     let data = calculate(&db, &f).unwrap();
     assert_eq!(data.counts, [2, 1, 1, 2, 1]);
@@ -303,4 +448,151 @@ fn pages_all_groups_in_stable_count_name_order_without_inflating_totals() {
         groups(&db, &limited, Dimension::Resume, 0).unwrap()[0].count,
         47
     );
+}
+
+#[test]
+fn current_phase_counts_are_disjoint_and_drill_down_without_imputing_skips() {
+    let mut db = Connection::open_in_memory().unwrap();
+    crate::migrate(&mut db).unwrap();
+    db.execute_batch(r#"
+    INSERT INTO applications(company,position,status,applied_on,source,resume,archived,last_contact) VALUES
+       ('Stale','Role','applied','2026-03-01','Board','CV A',0,''),
+       ('Recent contact','Role','review','2026-02-01','Board','CV A',0,'2026-03-10'),
+       ('Invited','Role','invited','2026-02-01','Board','CV A',0,''),
+       ('Upcoming','Role','scheduled','2026-02-01','Board','CV A',0,''),
+       ('Past interview','Role','interviewed','2026-02-01','Board','CV A',0,''),
+       ('Upcoming offer','Role','offer','2026-02-01','Board','CV B',0,''),
+       ('Past offer','Role','offer','2026-02-01','Board','CV B',0,''),
+       ('Accepted','Role','accepted','2026-02-01','Board','CV B',1,''),
+       ('Rejected','Role','rejected','2026-02-01','Other','CV B',0,''),
+       ('Withdrawn','Role','withdrawn','2026-02-01','Other','CV B',0,''),
+       ('Silent','Role','silent','2026-02-01','Other','CV B',0,''),
+       ('Archive','Role','applied','2026-02-01','Other','CV B',1,''),
+       ('Custom','Role','my-status','2026-02-01','Other','CV B',0,''),
+       ('Unsubmitted','Role','saved','','Other','CV B',0,''),
+       ('Declined','Role','declined','2026-02-01','Other','CV B',0,''),
+       ('Closed','Role','closed','2026-02-01','Other','CV B',0,''),
+       ('Offer old','Role','offer','2026-02-01','Other','CV B',0,''),
+       ('Stage edited','Role','task','2026-02-01','Other','CV B',0,''),
+       ('Future contact','Role','review','2026-02-01','Other','CV B',0,'2026-03-20'),
+       ('Archive custom','Role','my-status','2026-02-01','Other','CV B',1,''),
+       ('Direct offer','Role','offer','2026-03-10','Board','CV B',0,''),
+       ('Today','Role','scheduled','2026-02-01','Board','CV B',0,''),
+       ('Saved with date','Role','saved','2026-02-01','Board','CV B',0,'');
+    INSERT INTO events(application_id,status,created_at) VALUES
+       (3,'invited',unixepoch('2026-02-02T12:00','utc')),
+       (3,'invited',unixepoch('2026-02-03T12:00','utc')),
+       (4,'scheduled',unixepoch('2026-02-03T12:00','utc')),
+       (5,'interviewed',unixepoch('2026-02-03T12:00','utc')),
+       (6,'offer',unixepoch('2026-02-04T12:00','utc')),
+       (7,'offer',unixepoch('2026-02-04T12:00','utc')),
+       (8,'accepted',unixepoch('2026-02-04T12:00','utc')),
+       (9,'invited',unixepoch('2026-02-04T12:00','utc')),
+       (9,'rejected',unixepoch('2026-02-05T12:00','utc')),
+       (10,'interviewed',unixepoch('2026-02-04T12:00','utc')),
+       (10,'withdrawn',unixepoch('2026-02-05T12:00','utc')),
+       (15,'declined',unixepoch('2026-02-04T12:00','utc')),
+       (16,'review',unixepoch('2026-02-04T12:00','utc')),
+       (16,'closed',unixepoch('2026-02-05T12:00','utc')),
+       (17,'offer',unixepoch('2026-02-04T12:00','utc')),
+       (20,'offer',unixepoch('2026-02-04T12:00','utc')),
+       (20,'my-status',unixepoch('2026-02-05T12:00','utc')),
+       (21,'offer',unixepoch('2026-03-10T12:00','utc')),
+       (22,'scheduled',unixepoch('2026-02-04T12:00','utc'));
+    INSERT INTO stage_versions(application_id,snapshot,created_at) VALUES
+       (4,'[{"name":"Meet","state":"scheduled","scheduled":"2026-03-20T10:00"}]',unixepoch('2026-02-03T12:00','utc')),
+       (5,'[{"name":"Feedback","state":"pending","scheduled":"2026-03-12T10:00"}]',unixepoch('2026-02-03T12:00','utc')),
+       (18,'[{"name":"Task","state":"pending"}]',unixepoch('2026-03-13T12:00','utc')),
+       (22,'[{"name":"Today","state":"scheduled","scheduled":"2026-03-15T10:00"}]',unixepoch('2026-02-03T12:00','utc'));
+    UPDATE offers SET deadline='2026-03-19' WHERE application_id=6;
+    UPDATE offers SET deadline='2026-03-10' WHERE application_id=7;
+    "#).unwrap();
+    let day = "2026-03-15";
+    let f = Filter::default();
+    let report = calculate_at(&db, &f, day).unwrap();
+    assert_eq!(report.counts[0], 22);
+    let expected = [
+        (0, "stale", vec![1, 19]),
+        (0, "active", vec![2]),
+        (0, "silent", vec![11]),
+        (0, "archived", vec![12]),
+        (0, "closed", vec![16]),
+        (1, "stale", vec![3]),
+        (1, "scheduled", vec![4, 22]),
+        (1, "rejected", vec![9]),
+        (2, "overdue", vec![5]),
+        (2, "withdrawn", vec![10]),
+        (2, "active", vec![18]),
+        (3, "scheduled", vec![6]),
+        (3, "overdue", vec![7]),
+        (3, "withdrawn", vec![15]),
+        (3, "stale", vec![17]),
+        (3, "archived", vec![20]),
+        (3, "active", vec![21]),
+        (4, "accepted", vec![8]),
+        (5, "unmapped", vec![13, 23]),
+    ];
+    assert_eq!(report.progress.rows.len(), expected.len());
+    let mut all = std::collections::BTreeSet::new();
+    for (phase, bucket, ids) in expected {
+        let row = report
+            .progress
+            .rows
+            .iter()
+            .find(|r| r.phase == phase && r.bucket == bucket)
+            .unwrap();
+        assert_eq!(row.count as usize, ids.len(), "{phase} {bucket}");
+        let mut entries = progress_members(&db, &f, phase, bucket, day, 0)
+            .unwrap()
+            .into_iter()
+            .map(|r| r.id)
+            .collect::<Vec<_>>();
+        entries.sort_unstable();
+        assert_eq!(entries, ids, "{phase} {bucket}");
+        assert!(entries.into_iter().all(|id| all.insert(id)));
+    }
+    assert_eq!(all.len(), 22);
+    assert_eq!(report.counts[1], 2); // Direct offers and scheduled statuses do not infer invitations.
+    assert_eq!(report.counts[2], 2);
+    assert!(report.counts[3] > report.counts[2]); // Skipped recorded milestones can widen the chart.
+    let narrowed = Filter {
+        from: "2026-03-01".into(),
+        source: Some("Board".into()),
+        resume: Some("CV A".into()),
+        attention_days: Some(30),
+        ..Default::default()
+    };
+    let r = calculate_at(&db, &narrowed, day).unwrap();
+    assert_eq!(r.counts[0], 1);
+    assert_eq!(
+        (r.progress.rows[0].phase, r.progress.rows[0].bucket.as_str()),
+        (0, "active")
+    );
+    assert!(progress_members(&db, &narrowed, 0, "stale", day, 0)
+        .unwrap()
+        .is_empty());
+    assert!(progress_members(&db, &f, 6, "active", day, 0).is_err());
+    assert!(progress_members(&db, &f, 0, "unknown", day, 0).is_err());
+    assert!(threshold(&Filter {
+        attention_days: Some(0),
+        ..Default::default()
+    })
+    .is_err());
+}
+
+#[test]
+fn current_phase_members_page_stably_for_large_cohorts() {
+    let mut db = Connection::open_in_memory().unwrap();
+    crate::migrate(&mut db).unwrap();
+    db.execute_batch("WITH RECURSIVE seq(n) AS(VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<127)
+       INSERT INTO applications(company,position,status,applied_on) SELECT 'Test','Role','applied','2026-01-01' FROM seq").unwrap();
+    let f = Filter::default();
+    let data = calculate_at(&db, &f, "2026-03-15").unwrap();
+    assert_eq!(data.progress.rows.len(), 1);
+    assert_eq!(data.progress.rows[0].count, 127);
+    let a = progress_members(&db, &f, 0, "stale", "2026-03-15", 0).unwrap();
+    let b = progress_members(&db, &f, 0, "stale", "2026-03-15", 50).unwrap();
+    let c = progress_members(&db, &f, 0, "stale", "2026-03-15", 100).unwrap();
+    assert_eq!((a.len(), b.len(), c.len()), (50, 50, 27));
+    assert_eq!((a[49].id, b[0].id, b[49].id, c[0].id), (78, 77, 28, 27));
 }
