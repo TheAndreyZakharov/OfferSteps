@@ -30,6 +30,7 @@ export function stageEditor(root:HTMLDetailsElement){
   const tools=document.createElement('div')
   const history=document.createElement('div')
   root.append(caption,list,tools,history)
+  const changed=()=>root.dispatchEvent(new Event('offersteps-stage-change',{bubbles:true}))
   function summarize(){
     const done=items.filter(s=>s.state==='passed').length
     const active=items.filter(s=>['pending','scheduled'].includes(s.state))
@@ -79,6 +80,7 @@ export function stageEditor(root:HTMLDetailsElement){
       const move=(to:number)=>{
         items.splice(i,1)
         items.splice(to,0,s)
+        changed()
         render(s)
       }
       const up=action(t("↑ Выше"),()=>move(i-1))
@@ -87,9 +89,11 @@ export function stageEditor(root:HTMLDetailsElement){
       down.disabled=i===items.length-1
       section.append(grid,up,down,action(t("Убрать этап"),()=>{
         items.splice(i,1)
+        changed()
         render()
         const undo=action(t("Вернуть «")+(s.name||t("Новый этап"))+'»',()=>{
           items.splice(i,0,s)
+          changed()
           undo.remove()
           render(s)
         })
@@ -101,6 +105,7 @@ export function stageEditor(root:HTMLDetailsElement){
   function add(name:string){
     const stage={key:crypto.randomUUID(),name,kind:name?'interview':'',state:'pending',scheduled:''}
     items.push(stage)
+    changed()
     render(stage)
     list.querySelector<HTMLInputElement>('details[open] input')?.focus()
   }
@@ -147,6 +152,13 @@ export function stageEditor(root:HTMLDetailsElement){
         tools.append(action(t("＋ Этап"),()=>add('')),action(t("＋ HR-скрининг"),()=>add(t("HR-скрининг"))),action(t("＋ Техинтервью"),()=>add(t("Техническое интервью"))))
         if(id&&version)more(id,version,seq)
       }catch{if(seq===generation)caption.textContent=t("Этапы недоступны. Откройте карточку заново.")}
+    },
+    recover(snapshot:{items:Stage[],version:number}){
+      if(!ready||snapshot.version!==version||!Array.isArray(snapshot.items)||snapshot.items.length>256)return false
+      if(!snapshot.items.every(s=>s&&typeof s.name==='string'&&typeof s.key==='string'&&Object.hasOwn(states,s.state)))return false
+      items=snapshot.items
+      render()
+      return true
     },
     read:()=>ready?{items,version}:null
   }

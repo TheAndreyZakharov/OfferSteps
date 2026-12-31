@@ -1,4 +1,5 @@
 import { t, language, setLanguage } from './locale'
+import {draftRecovery,clearDrafts} from './drafts'
 import {statusCatalog} from './status-catalog'
 import {recordHistory} from './record-history'
 import {insights} from './insights'
@@ -53,6 +54,7 @@ document.body.innerHTML = `
 </main>
 <dialog id="editor" aria-labelledby="editor-title"><form>
 <header><h2 id="editor-title"></h2><button type="button" id="cancel" aria-label="${t("Закрыть")}">✕</button></header>
+<div id="draft-notice" role="status" hidden></div>
 <label>${t("Компания")}<input id="company" required autofocus pattern=".*\\S.*"></label>
 <label>${t("Должность")}<input id="position" required pattern=".*\\S.*"></label>
 <label>${t("Статус")}<select id="status"></select></label>
@@ -92,7 +94,7 @@ const search=el<HTMLInputElement>('#search')
 for(const [key,value] of Object.entries(stages)) filter.add(new Option(value,key))
 const catalog=statusCatalog(el('#status-tools'),status,filter,stages,events)
 const resetHistory=recordHistory(el<HTMLDetailsElement>('#history'),events)
-window.addEventListener('offersteps-imported',()=>void catalog.refresh())
+window.addEventListener('offersteps-imported',()=>{clearDrafts();void catalog.refresh()})
 const catalogReady=catalog.refresh()
 let timer=0
 function refresh(){
@@ -110,10 +112,33 @@ search.oninput=()=>{
 }
 let archived=false, offset=0, request=0
 let current:number|null=null
+let stageReady=Promise.resolve(),formSession=0
+const draftSnapshot=()=>({
+  company:company.value,position:position.value,notes:notes.value,status:status.value,
+  archived:archiveOption.checked,details:editor.read(),stages:steps.read(),
+  followUp:el<HTMLInputElement>('#follow-up input').checked
+})
+const drafts=draftRecovery<ReturnType<typeof draftSnapshot>>(el('#draft-notice'),el<HTMLFormElement>('#editor form'),draftSnapshot,async data=>{
+  const session=formSession
+  await stageReady
+  if(session!==formSession||!modal.open||!data||typeof data.company!=='string'||typeof data.position!=='string'||typeof data.notes!=='string'||!data.details||!Object.hasOwn(stages,data.status))return false
+  if(data.stages&&!steps.recover(data.stages))return false
+  company.value=data.company;position.value=data.position;notes.value=data.notes;archiveOption.checked=data.archived
+  status.value=data.status;status.dispatchEvent(new Event('change'))
+  el<HTMLInputElement>('#follow-up input').checked=data.followUp
+  editor.reset(data.details);resetNotePreview()
+  return true
+})
+function closeEditor(){
+  if(!modal.open)return
+  ++formSession;drafts.finish()
+  modal.close()
+}
 function edit(item:Item={id:null,archived:false,company:'',position:'',status:'saved',notes:'',details:{}}){
+  ++formSession
   current=item.id
   editor.reset(item.details)
-  void steps.reset(item.id)
+  stageReady=steps.reset(item.id)
   el('#editor h2').textContent=current?t("Карточка вакансии"):t("Новая вакансия")
   company.value=item.company
   position.value=item.position
@@ -130,6 +155,7 @@ function edit(item:Item={id:null,archived:false,company:'',position:'',status:'s
   button('delete').hidden=!current
   catalog.reset()
   resetHistory(current)
+  drafts.start(current,item)
   modal.showModal()
 }
 async function load(){
@@ -295,7 +321,7 @@ button('archive').onclick=()=>{archived=true;offset=0;void load()}
 button('prev').onclick=()=>{offset-=100;void load()}
 button('next').onclick=()=>{offset+=100;void load()}
 button('add').onclick=()=>edit()
-button('cancel').onclick=()=>modal.close()
+button('cancel').onclick=()=>{if(!pending)closeEditor()}
 let pending=false
 async function update(deleting:boolean){
   if(pending)return
@@ -309,11 +335,11 @@ async function update(deleting:boolean){
       if(!current || archived!==archiveOption.checked){offset=0;search.value=filter.value=''}
       archived=archiveOption.checked
       if(!archived&&!el('#follow-up').hidden&&el<HTMLInputElement>('#follow-up input').checked){
-        modal.close()
+        closeEditor()
         tasks.edit(undefined,id,company.value,true)
       }
     }
-    modal.close()
+    closeEditor()
     if(button('dashboard').ariaPressed==='true')button('dashboard').click()
     else if(report.root.isConnected)button('analytics').click()
     else if(tasks.root.isConnected)await tasks.refresh()
@@ -326,7 +352,7 @@ async function update(deleting:boolean){
   }catch{alert(t("Не удалось записать изменения. Попробуйте ещё раз."))}
   finally{pending=false;modal.inert=false;modal.removeAttribute('aria-busy')}
 }
-modal.oncancel=e=>{if(pending)e.preventDefault()}
+modal.oncancel=e=>{e.preventDefault();if(!pending)closeEditor()}
 button('delete').onclick=()=>{if(confirm(t("Удалить вакансию вместе с историей?"))) void update(true)}
 el('#editor form').onsubmit=e=>{e.preventDefault();void update(false)}
 window.onkeydown=e=>{

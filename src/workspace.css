@@ -147,3 +147,6 @@ main>footer{color:var(--muted)}
 .status-tools [role=status]{color:var(--muted);font-size:12px}
 .history-pages,.lane-pages{display:flex;gap:5px;justify-content:space-between}
 .history-pages button,.lane-pages button{font-size:12px;padding:5px 9px}
+#draft-notice{margin:12px 0;padding:11px 12px;background:var(--tint);border-radius:9px;font-size:12px}
+#draft-notice>span{display:block;margin-bottom:6px}
+#draft-notice button{margin:0 6px 0 0;padding:4px 8px;background:var(--bg);font-size:12px}
