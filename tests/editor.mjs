@@ -31,7 +31,7 @@ try {
       }
       if(command==='funnel_members')return [{...saved.item,applied:'2026-12-31'}]
       if(command==='backups')return args.action==='list'?[]:[{timestamp:123456789,bytes:1024}]
-      if(command==='list')return saved?{items:[saved.item],total:1}:{items:[],total:0}
+      if(command==='list')return saved?{items:[{...saved.item,total:2,passed:1,current:'Техинтервью'}],total:1}:{items:[],total:0}
       if(command==='save'){
         saved=structuredClone(args)
         saved.item.id=1
@@ -121,7 +121,13 @@ try {
   await page.click('form .primary')
   await page.waitForSelector('#active[aria-pressed=true]')
   assert.equal(await page.textContent('td span'),'Получен оффер')
+  await page.selectOption('#sort','group_status')
+  await page.waitForSelector('td.group')
+  assert.equal(await page.textContent('td.group'),'Получен оффер')
+  assert.equal(await page.locator('td progress').getAttribute('value'),'1')
   await checkLayout('table')
+  await page.selectOption('#sort','newest')
+  await page.waitForSelector('td.group',{state:'detached'})
   await page.getByRole('button',{name:'Engineer',exact:true}).click()
   await page.locator('td input[aria-label="Должность"]').fill('Lead')
   await page.keyboard.press('Enter')

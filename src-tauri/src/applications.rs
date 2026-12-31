@@ -57,8 +57,52 @@ pub struct Filter {
 
 #[derive(Serialize)]
 pub struct Page {
-    items: Vec<Application>,
+    items: Vec<Summary>,
     total: i64,
+}
+
+#[derive(Serialize)]
+struct Summary {
+    id: i64,
+    company: String,
+    position: String,
+    status: String,
+    details: SummaryDetails,
+    passed: u32,
+    total: u32,
+    current: Option<String>,
+}
+
+#[derive(Serialize)]
+struct SummaryDetails {
+    grade: String,
+    location: String,
+    source: String,
+    resume: String,
+    rating: Option<i64>,
+    recruiter: String,
+    applied_on: String,
+}
+
+fn summary(r: &rusqlite::Row<'_>) -> rusqlite::Result<Summary> {
+    Ok(Summary {
+        id: r.get(0)?,
+        company: r.get(1)?,
+        position: r.get(2)?,
+        status: r.get(3)?,
+        details: SummaryDetails {
+            grade: r.get(4)?,
+            location: r.get(5)?,
+            source: r.get(6)?,
+            resume: r.get(7)?,
+            rating: r.get(8)?,
+            recruiter: r.get(9)?,
+            applied_on: r.get(10)?,
+        },
+        passed: r.get(11)?,
+        total: r.get(12)?,
+        current: r.get(13)?,
+    })
 }
 
 fn page(conn: &Connection, filter: Filter) -> rusqlite::Result<Page> {
@@ -73,7 +117,10 @@ fn page(conn: &Connection, filter: Filter) -> rusqlite::Result<Page> {
         "company" => "fold(company),id DESC",
         "position" => "fold(position),id DESC",
         "rating" => "rating DESC,id DESC",
-        "applied_on" => "applied_on DESC,id DESC",
+        "applied_on" => "coalesce(nullif(applied_on,''),submitted_on) DESC,id DESC",
+        "group_company" => "fold(company),company,id DESC",
+        "group_source" => "fold(source),source,id DESC",
+        "group_status" => "status,id DESC",
         "oldest" => "id ASC",
         _ => "id DESC",
     };
@@ -85,13 +132,30 @@ fn page(conn: &Connection, filter: Filter) -> rusqlite::Result<Page> {
         params![filter.archived, filter.status, query],
         |r| r.get(0),
     )?;
+    let page_order = order
+        .replace(
+            "coalesce(nullif(applied_on,''),submitted_on)",
+            "display_date",
+        )
+        .replace("id DESC", "a.id DESC")
+        .replace("id ASC", "a.id ASC");
     let mut stmt = conn.prepare(&format!(
-        "{SELECT_APPLICATION} FROM applications
-        WHERE {predicate} ORDER BY {order} LIMIT 100 OFFSET ?4"
+        "WITH visible AS MATERIALIZED (
+        SELECT id,company,position,status,grade,location,source,resume,rating,recruiter,
+            coalesce(nullif(applied_on,''),submitted_on,'') AS display_date
+        FROM applications WHERE {predicate} ORDER BY {order} LIMIT 100 OFFSET ?4
+    )
+    SELECT a.id,a.company,a.position,a.status,a.grade,a.location,a.source,a.resume,a.rating,a.recruiter,a.display_date,
+        (SELECT count(*) FROM json_each(v.snapshot) WHERE value->>'state'='passed'),
+        coalesce(json_array_length(v.snapshot),0),
+        (SELECT value->>'name' FROM json_each(v.snapshot) WHERE value->>'state' IN ('scheduled','pending') ORDER BY key LIMIT 1)
+    FROM visible a LEFT JOIN stage_versions v ON v.id=(
+       SELECT id FROM stage_versions WHERE application_id=a.id ORDER BY id DESC LIMIT 1
+    ) ORDER BY {page_order}"
     ))?;
     let rows = stmt.query_map(
         params![filter.archived, filter.status, query, filter.offset],
-        read_application,
+        summary,
     )?;
     Ok(Page {
         items: rows.collect::<rusqlite::Result<_>>()?,
@@ -303,7 +367,15 @@ fn invalid_salary_rolls_back_the_entire_change() {
     )
     .unwrap();
     assert_eq!(data.total, 1);
-    assert_eq!(data.items[0].details.salary_max, Some(200));
+    assert_eq!(
+        db.query_row(
+            "SELECT salary_max FROM applications WHERE id=?",
+            [id],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        200
+    );
     assert_eq!(data.items[0].details.rating, Some(4));
 }
 
@@ -588,4 +660,33 @@ fn bulk_edits_are_atomic_and_preserve_unrelated_fields() {
             .unwrap(),
         1
     );
+}
+
+#[test]
+fn summaries_only_include_latest_progress_and_no_private_notes() {
+    let mut db = Connection::open_in_memory().unwrap();
+    crate::migrate(&mut db).unwrap();
+    db.execute_batch(r#"INSERT INTO applications(company,position,source,notes,description) VALUES
+      ('B','X','Z','private','sensitive'),('A','Y','A','','');
+      INSERT INTO stage_versions(application_id,snapshot) VALUES(1,'[]'),
+      (1,'[{"state":"passed","name":"Screen"},{"state":"skipped","name":"Test"},{"state":"scheduled","name":"Next"}]');"#).unwrap();
+    let rows = page(
+        &db,
+        Filter {
+            archived: false,
+            offset: 0,
+            query: String::new(),
+            status: String::new(),
+            sort: "group_source".into(),
+        },
+    )
+    .unwrap();
+    assert_eq!(rows.items[0].company, "A");
+    let b = &rows.items[1];
+    assert_eq!(
+        (b.passed, b.total, b.current.as_deref()),
+        (1, 3, Some("Next"))
+    );
+    let payload = serde_json::to_string(&rows).unwrap();
+    assert!(!payload.contains("private") && !payload.contains("sensitive"));
 }

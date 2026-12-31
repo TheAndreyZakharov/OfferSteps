@@ -1,5 +1,6 @@
 import {invoke} from '@tauri-apps/api/core'
-import type {Item} from './main'
+import type {Details} from './details'
+export type Summary={id:number,company:string,position:string,status:string,details:Details,total:number,passed:number,current:string|null}
 
 const labels={
   company:'Компания',position:'Должность',status:'Статус',grade:'Грейд',source:'Источник',
@@ -29,7 +30,7 @@ function button(label:string,action:()=>void){
   return btn
 }
 
-export function applicationTable(rows:Item[],statuses:Record<string,string>,archived:boolean,edit:(item:Item)=>void,reload:()=>Promise<void>){
+export function applicationTable(rows:Summary[],statuses:Record<string,string>,archived:boolean,sort:string,edit:(id:number)=>void,reload:()=>Promise<void>){
   const root=document.createElement('div')
   root.className='applications'
   root.innerHTML=`
@@ -61,6 +62,7 @@ export function applicationTable(rows:Item[],statuses:Record<string,string>,arch
     bulk.hidden=!selected.size
     bulk.querySelector('b')!.textContent='Выбрано · '+selected.size
     for(const row of table.tBodies[0].rows){
+      if(!row.dataset.id)continue
       const checked=selected.has(Number(row.dataset.id))
       row.classList.toggle('selected',checked)
       row.querySelector<HTMLInputElement>('input[type=checkbox]')!.checked=checked
@@ -68,7 +70,7 @@ export function applicationTable(rows:Item[],statuses:Record<string,string>,arch
   }
   master.onchange=()=>{
     selected.clear()
-    if(master.checked)for(const item of rows)selected.add(item.id!)
+    if(master.checked)for(const item of rows)selected.add(item.id)
     sync()
   }
   clear.onclick=()=>{selected.clear();sync()}
@@ -104,13 +106,22 @@ export function applicationTable(rows:Item[],statuses:Record<string,string>,arch
       th.style.width='calc((100% - 42px) * '+(c.width/visible.reduce((n,c)=>n+c.width,0))+')'
       tr.append(th)
     }
+    let previous:string|undefined
     for(const item of rows){
+      const group=sort==='group_status'?statuses[item.status]:sort==='group_company'?item.company:sort==='group_source'?String(item.details.source||'Без источника'):undefined
+      if(group!==undefined&&previous!==group){
+        previous=group
+        const label=body.insertRow().insertCell()
+        label.colSpan=visible.length+1
+        label.className='group'
+        label.textContent=group
+      }
       const row=body.insertRow()
       row.dataset.id=String(item.id)
       const box=document.createElement('input')
       box.type='checkbox'
       box.ariaLabel='Выбрать '+item.company
-      box.onchange=()=>{if(box.checked)selected.add(item.id!);else selected.delete(item.id!);sync()}
+      box.onchange=()=>{if(box.checked)selected.add(item.id);else selected.delete(item.id);sync()}
       row.insertCell().append(box)
       for(const {key} of visible){
         const cell=row.insertCell()
@@ -122,14 +133,23 @@ export function applicationTable(rows:Item[],statuses:Record<string,string>,arch
           select.ariaLabel='Статус · '+item.company
           for(const [id,name] of Object.entries(statuses))select.add(new Option(name,id))
           select.value=item.status
-          select.onchange=()=>{const next=select.value;select.value=item.status;void update([item.id!],'status',next)}
+          select.onchange=()=>{const next=select.value;select.value=item.status;void update([item.id],'status',next)}
           cell.className='status-cell'
           cell.append(badge,select)
+          if(item.total){
+            const caption=document.createElement('small')
+            caption.textContent=[item.passed+' из '+item.total,item.current].filter(Boolean).join(' · ')
+            const bar=document.createElement('progress')
+            bar.max=item.total
+            bar.value=item.passed
+            bar.ariaLabel='Пройдено этапов · '+item.company
+            cell.append(caption,bar)
+          }
           continue
         }
         const value=String(key==='company'||key==='position'?item[key]:item.details[key]??'')
         if(key==='applied_on'||key==='recruiter'){
-          cell.append(button(value||'—',()=>edit(item)))
+          cell.append(button(value||'—',()=>edit(item.id)))
           continue
         }
         const start=()=>{
@@ -145,7 +165,7 @@ export function applicationTable(rows:Item[],statuses:Record<string,string>,arch
             finished=true
             const next=input.value.trim()
             input.replaceWith(link)
-            if(save&&next!==value)void update([item.id!],key,key==='rating'?(next?Number(next):null):next)
+            if(save&&next!==value)void update([item.id],key,key==='rating'?(next?Number(next):null):next)
           }
           input.onkeydown=e=>{
             if(e.isComposing)return
@@ -155,7 +175,7 @@ export function applicationTable(rows:Item[],statuses:Record<string,string>,arch
           link.replaceWith(input)
           input.select()
         }
-        const link=button(value||'—',key==='company'?()=>edit(item):start)
+        const link=button(value||'—',key==='company'?()=>edit(item.id):start)
         link.title=key==='company'?'Открыть карточку':'Изменить · '+labels[key]
         cell.append(link)
         if(key==='company'){

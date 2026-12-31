@@ -1,4 +1,4 @@
-import { applicationTable } from './table'
+import { applicationTable,type Summary } from './table'
 import { dashboard } from './dashboard'
 import { funnel } from './funnel'
 import { backups } from './backups'
@@ -10,7 +10,7 @@ import { invoke } from '@tauri-apps/api/core'
 import logo from '../assets/offersteps.svg'
 import './style.css'
 
-export type Item = { id:number|null, archived:boolean, company:string, position:string, status:string, notes:string, details:Details }
+type Item = { id:number|null, archived:boolean, company:string, position:string, status:string, notes:string, details:Details }
 const stages:Record<string,string> = {
   saved:'Сохранена', applied:'Отклик отправлен', review:'На рассмотрении',
   invited:'Приглашение', scheduled:'Интервью назначено', interviewed:'Интервью пройдено',
@@ -28,7 +28,7 @@ document.body.innerHTML = `
 <div class="tools">
 <input id="search" type="search" placeholder="Поиск по вакансиям и заметкам" aria-label="Поиск">
 <select id="filter" aria-label="Статус"><option value="">Все статусы</option></select>
-<select id="sort" aria-label="Сортировка"><option value="newest">Сначала новые</option><option value="oldest">Сначала старые</option><option value="company">По компании</option><option value="position">По должности</option><option value="rating">По оценке</option><option value="applied_on">По дате отклика</option></select>
+<select id="sort" aria-label="Сортировка"><option value="newest">Сначала новые</option><option value="oldest">Сначала старые</option><option value="company">По компании</option><option value="position">По должности</option><option value="rating">По оценке</option><option value="applied_on">По дате отклика</option><optgroup label="Группировка"><option value="group_company">Компании</option><option value="group_status">Статусы</option><option value="group_source">Источники</option></optgroup></select>
 </div>
 <section></section>
 <footer><button id="prev">← Назад</button><span></span><button id="next">Далее →</button></footer>
@@ -59,6 +59,7 @@ const notes = el<HTMLTextAreaElement>('#notes')
 for(const [key,value] of Object.entries(stages)) status.add(new Option(value,key))
 const filter=el<HTMLSelectElement>('#filter')
 const sort=el<HTMLSelectElement>('#sort')
+try{const saved=localStorage.getItem('offersteps.sort');if(saved&&Array.from(sort.options).some(o=>o.value===saved))sort.value=saved}catch{}
 const search=el<HTMLInputElement>('#search')
 for(const [key,value] of Object.entries(stages)) filter.add(new Option(value,key))
 let timer=0
@@ -66,7 +67,11 @@ function refresh(){
   offset=0
   void load()
 }
-filter.onchange=sort.onchange=refresh
+filter.onchange=refresh
+sort.onchange=()=>{
+  try{localStorage.setItem('offersteps.sort',sort.value)}catch{}
+  refresh()
+}
 search.oninput=()=>{
   clearTimeout(timer)
   timer=window.setTimeout(refresh,160)
@@ -110,7 +115,7 @@ async function load(){
   const panel=el('section')
   try{
     filter.hidden=false
-    const {items:rows,total}=await invoke<{items:Item[],total:number}>('list',{filter:{
+    const {items:rows,total}=await invoke<{items:Summary[],total:number}>('list',{filter:{
       offset,archived,status:filter.value,query:search.value,sort:sort.value
     }})
     if(seq!==request)return
@@ -130,7 +135,7 @@ async function load(){
       if(!archived) el('article button').onclick=()=>edit()
       return
     }
-    panel.replaceChildren(applicationTable(rows,stages,archived,edit,async()=>{
+    panel.replaceChildren(applicationTable(rows,stages,archived,sort.value,openApplication,async()=>{
       if(seq!==request)return
       const scroller=panel.querySelector('.table-scroll')!
       const {scrollLeft,scrollTop}=scroller
