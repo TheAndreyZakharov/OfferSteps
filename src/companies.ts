@@ -1,3 +1,4 @@
+import {effectiveScope,scopeKey} from './resume-scope'
 import { t, language } from './locale'
 import { noteEditor, renderNote } from './markdown'
 import {invoke} from '@tauri-apps/api/core'
@@ -29,7 +30,9 @@ export function companies(events:Record<string,string>,open:(id:number)=>Promise
   }
   const content=make('div')
   root.append(search,content)
+  let previousScope=''
   async function refresh(){
+    const key=scopeKey(effectiveScope('companies'));if(key!==previousScope){previousScope=key;offset=0;current=null}
     const seq=++revision
     search.hidden=current!==null
     content.replaceChildren()
@@ -38,7 +41,7 @@ export function companies(events:Record<string,string>,open:(id:number)=>Promise
         await show(current,seq)
         return
       }
-      const records=await invoke<Company[]>('companies',{search:search.value,offset})
+      const records=await invoke<Company[]>('companies',{scope:effectiveScope('companies'),search:search.value,offset})
       if(seq!==revision)return
       if(!records.length&&offset){offset-=50;return void refresh()}
       if(!records.length)content.append(make('p',search.value?t("Компании не найдены"):t("Компании появятся после добавления вакансий")))
@@ -70,7 +73,7 @@ export function companies(events:Record<string,string>,open:(id:number)=>Promise
     }
   }
   async function show(name:string,seq:number){
-    const load=(offset:number)=>invoke<Profile>('company_profile',{name,offset})
+    const load=(offset:number)=>invoke<Profile>('company_profile',{scope:effectiveScope('companies'),name,offset})
     const data=await load(0)
     if(seq!==revision)return
     const back=make('button',t("← Все компании"))

@@ -1,4 +1,4 @@
-import { t } from './locale'
+import { language,t } from './locale'
 /** Hand-drawn 20pt outline symbols. The native window owns its traffic lights. */
 const paths:Record<string,string>={
   dashboard:'<rect x="2.5" y="3" width="15" height="14" rx="2.5"/><path d="M2.5 8.4h15M8 8.4V17"/>',
@@ -11,6 +11,7 @@ const paths:Record<string,string>={
   timeline:'<path d="M2.8 8a7.4 7.4 0 1 1 .7 5.3M2.4 3.9v4.5H7M10 6v4.4l2.9 1.8"/>',
   archive:'<rect x="2.6" y="3.3" width="14.8" height="4.3" rx="1.2"/><path d="M4 7.6v8.3a1.6 1.6 0 0 0 1.6 1.6h8.8a1.6 1.6 0 0 0 1.6-1.6V7.6M8 11h4"/>',
   analytics:'<path d="M3 16.7h14M5.7 13.6v-3m4.3 3v-6m4.3 6v-10"/>',
+  profiles:'<path d="M5 2.5h6.3l4 4v10.2a.8.8 0 0 1-.8.8h-10a.8.8 0 0 1-.8-.8V3.4A.9.9 0 0 1 4.6 2.5Z"/><path d="M11 2.8v4.3h4M6.8 10.2h5.9m-5.9 3h4.1"/>',
   backups:'<ellipse cx="10" cy="5" rx="6.5" ry="2.5"/><path d="M3.5 5v10c0 3.2 13 3.2 13 0V5m-13 5c0 3.2 13 3.2 13 0"/>',
   search:'<circle cx="8.5" cy="8.5" r="5.5"/><path d="m12.7 12.7 4.1 4.1"/>',
   shield:'<path d="m10 2.4 6.2 2.7v4.2c0 3.6-2.2 6.1-6.2 8.4-4-2.3-6.2-4.8-6.2-8.4V5.1Z"/><path d="m7.4 9.6 1.7 1.8 3.5-3.4"/>',
@@ -31,11 +32,12 @@ export const destinations:Record<string,[title:string,subtitle:string]>={
   timeline:[t("История"),t("Как менялись вакансии и этапы отбора.")],
   archive:[t("Архив"),t("Завершённые записи с сохранённой историей.")],
   analytics:[t("Аналитика"),t("Что работает в вашем поиске, от отклика до оффера.")],
+  profiles:language==='ru'?['Резюме','PDF-файлы и версии для разных направлений поиска.']:['Résumés','Your PDF library, organized by role and version.'],
   backups:[t("Данные"),t("Резервные копии и перенос данных между устройствами.")],
 }
 export const groups:[string,string[]][]=[
   [t("Рабочее пространство"),['dashboard','active','board','calendar','reminders']],
-  [t("Библиотека"),['companies','offers','timeline','archive']],
+  [t("Библиотека"),['profiles','companies','offers','timeline','archive']],
   [t("Инструменты"),['analytics','backups']]
 ]
 export function navigation(){

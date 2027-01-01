@@ -133,7 +133,7 @@ export const english = {
   "Компания или должность": "Company or role",
   "Контакты рекрутера": "Recruiter contact details",
   "Контакты, заметки и история общения.": "Contacts, notes and conversations, by company.",
-  "Копии хранятся на этом компьютере в папке backups рядом с базой OfferSteps. Они содержат все вакансии, заметки и историю собеседований.": "Backups stay on this computer, in the backups folder beside your OfferSteps database. They include your applications, notes and interview history.",
+  "Копия SQLite включает всю базу и содержимое всех прикреплённых PDF, независимо от фильтров. Она не зашифрована и хранится на этом компьютере в папке backups рядом с базой OfferSteps.": "A SQLite backup includes the entire database and every attached PDF, regardless of filters. It is unencrypted and stays on this computer, in the backups folder beside your OfferSteps database.",
   "Копия сохранена": "Backup saved",
   "Место": "Location",
   "Местоположение": "Location",

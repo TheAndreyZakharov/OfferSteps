@@ -1,3 +1,4 @@
+import {effectiveScope} from './resume-scope'
 import "./dashboard.css"
 import { chartTooltip } from "./chart-tooltip"
 import { t, language } from './locale'
@@ -12,7 +13,7 @@ type Dashboard={
 }
 
 export async function dashboard(events:Record<string,string>,open:(id:number,steps?:boolean)=>Promise<void>,day:(date:string,step?:number)=>void,reminder:(id:number)=>void,filterStatus?:(key:string)=>void){
-  const data=await invoke<Dashboard>('dashboard')
+  const data=await invoke<Dashboard>('dashboard',{scope:effectiveScope('dashboard')})
   const root=document.createElement('div')
   root.className='dashboard'
   root.innerHTML=`

@@ -4,7 +4,7 @@ import {draftRecovery,clearDrafts} from './drafts'
 import {statusCatalog} from './status-catalog'
 import {recordHistory} from './record-history'
 import {insights} from './insights'
-import {transfer} from './transfer'
+import {transfer,configureCardExport,refreshTransferRoles} from './transfer'
 import {noteEditor} from './markdown'
 import { reminders } from './reminders'
 import { timeline } from './timeline'
@@ -22,7 +22,11 @@ import { analytics } from './analytics'
 import { invoke } from '@tauri-apps/api/core'
 import logo from '../assets/offersteps.svg'
 import { destinations, groups, icon, navigation } from './workspace'
+import {clearDrill,drillScope,effectiveScope,matchesScope,scopeKey,initScopes,refreshCatalog,resetScopes,scopedPage,setDrill,setPageScope,tr} from './resume-scope'
+import {scopeControls,resumeAssignment} from './resume-controls'
+import {resumeLibrary} from './resume-library'
 import './style.css'
+import './resume.css'
 import './workspace.css'
 
 type Item = { id:number|null, archived:boolean, company:string, position:string, status:string, notes:string, details:Details }
@@ -47,6 +51,8 @@ document.body.innerHTML = `
 <header class="page-head"><div class="page-heading"><p class="eyebrow"></p><div class="title-line"><h1 id="view-title"></h1><span id="record-count" hidden></span></div><p class="subtitle"></p></div>
 <div class="page-actions"><button type="button" id="export-data" title="${exportLabel}" hidden>${icon('backups')}<span>${exportLabel}</span></button>
 <button class="primary" id="add" title="${t("Новая вакансия")}">${icon('plus')}<span>${t("Вакансия")}</span></button></div></header>
+<div class="resume-scope" id="resume-scope" aria-label="${tr('Область просмотра резюме','Résumé scope')}" role="group"></div>
+<div id="resume-saved" class="scope-result" role="status" hidden></div>
 <div class="tools">
 <label class="search-box">${icon('search')}<input id="search" type="search" placeholder="${t("Поиск по вакансиям и заметкам")}" aria-label="${t("Поиск")}"></label>
 <select id="filter" aria-label="${t("Статус")}"><option value="">${t("Все статусы")}</option></select>
@@ -61,7 +67,7 @@ document.body.innerHTML = `
 <label>${t("Компания")}<input id="company" required autofocus pattern=".*\\S.*"></label>
 <label>${t("Должность")}<input id="position" required pattern=".*\\S.*"></label>
 <label>${t("Статус")}<select id="status"></select></label>
-<div id="status-tools"></div>
+<div id="status-tools"></div><div id="resume-assignment"></div>
 <label class="archive-option" id="follow-up" hidden><input type="checkbox"> ${t("Предложить письмо через 24 часа после сохранения")}</label>
 <button type="button" id="remind">${t("＋ Напоминание по вакансии")}</button>
 <label class="archive-option"><input type="checkbox" id="archived"> ${t("В архиве")}</label>
@@ -81,6 +87,15 @@ for(const choice of document.querySelectorAll<HTMLButtonElement>('[data-lang]'))
 }
 const steps = stageEditor(el<HTMLDetailsElement>("#steps"))
 const editor = detailsEditor(el('#details'))
+const assignment=resumeAssignment(el('#resume-assignment'))
+const readDetails=():Details=>({...editor.read(),resume_version_id:assignment.read()})
+function detailsForSave():Details{
+  const data=readDetails()
+  // Omit untouched links on edits so a stale card or concurrent import cannot
+  // write an old version back over a newer explicit assignment.
+  if(current!==null&&!assignment.changed())delete data.resume_version_id
+  return data
+}
 const modal = el<HTMLDialogElement>('#editor')
 const archiveOption=el<HTMLInputElement>('#archived')
 const events:Record<string,string>=Object.assign(Object.create(null),{...stages,archived:t("Перенесена в архив"),restored:t("Возвращена из архива")})
@@ -97,7 +112,18 @@ const search=el<HTMLInputElement>('#search')
 for(const [key,value] of Object.entries(stages)) filter.add(new Option(value,key))
 const catalog=statusCatalog(el('#status-tools'),status,filter,stages,events)
 const resetHistory=recordHistory(el<HTMLDetailsElement>('#history'),events)
-window.addEventListener('offersteps-imported',()=>{clearDrafts();void catalog.refresh()})
+window.addEventListener('offersteps-imported',async e=>{
+  clearDrafts()
+  const replaced=!!(e as CustomEvent<{replaced?:boolean}>).detail?.replaced
+  if(replaced){resetScopes();refreshTransferRoles(true)}
+  const revision=++registryRevision
+  scopesReady=false;button('add').disabled=true
+  await Promise.all([catalog.refresh(),refreshCatalog()])
+  if(revision!==registryRevision)return
+  scopesReady=true;button('add').disabled=false
+  renderScopes(currentPage());refreshTransferRoles(replaced)
+  if(currentPage()!=='backups')button(currentPage()).click()
+})
 const catalogReady=catalog.refresh()
 let timer=0
 function refresh(){
@@ -119,14 +145,15 @@ let current:number|null=null
 let stageReady=Promise.resolve(),formSession=0
 const draftSnapshot=()=>({
   company:company.value,position:position.value,notes:notes.value,status:status.value,
-  archived:archiveOption.checked,details:editor.read(),stages:steps.read(),
+  archived:archiveOption.checked,details:readDetails(),stages:steps.read(),
   followUp:el<HTMLInputElement>('#follow-up input').checked
 })
 const drafts=draftRecovery<ReturnType<typeof draftSnapshot>>(el('#draft-notice'),el<HTMLFormElement>('#editor form'),draftSnapshot,async data=>{
   const session=formSession
   await stageReady
   if(session!==formSession||!modal.open||!data||typeof data.company!=='string'||typeof data.position!=='string'||typeof data.notes!=='string'||!data.details||!Object.hasOwn(stages,data.status))return false
-  if(data.stages&&!steps.recover(data.stages))return false
+  if(!assignment.canRecover(data.details)||data.stages&&!steps.recover(data.stages))return false
+  assignment.recover(data.details)
   company.value=data.company;position.value=data.position;notes.value=data.notes;archiveOption.checked=data.archived
   status.value=data.status;status.dispatchEvent(new Event('change'))
   el<HTMLInputElement>('#follow-up input').checked=data.followUp
@@ -139,8 +166,10 @@ function closeEditor(){
   modal.close()
 }
 function edit(item:Item={id:null,archived:false,company:'',position:'',status:'saved',notes:'',details:{}}){
+  if(!scopesReady)return
   ++formSession
   current=item.id
+  assignment.reset(item.details,item.id===null)
   editor.reset(item.details)
   stageReady=steps.reset(item.id)
   el('#editor h2').textContent=current?t("Карточка вакансии"):t("Новая вакансия")
@@ -159,19 +188,26 @@ function edit(item:Item={id:null,archived:false,company:'',position:'',status:'s
   button('delete').hidden=!current
   catalog.reset()
   resetHistory(current)
-  drafts.start(current,item)
+  // Match pre-migration drafts, whose base record had no structured link.
+  if(item.details.resume_version_id===null){
+    const details={...item.details};delete details.resume_version_id
+    drafts.start(current,{...item,details})
+  }else drafts.start(current,item)
   modal.showModal()
 }
+let lastListKey=''
 async function load(){
   const seq=++request
   present(archived?'archive':'active')
   el('.tools').hidden=false
   const panel=el('#view')
+  const key=(archived?'archive:':'active:')+scopeKey(effectiveScope(archived?'archive':'active'))
+  if(lastListKey!==key){lastListKey=key;panel.replaceChildren()}
   panel.setAttribute('aria-busy','true')
   button('prev').disabled=button('next').disabled=true
   try{
     filter.hidden=false
-    const {items:rows,total}=await invoke<{items:Summary[],total:number}>('list',{filter:{
+    const {items:rows,total}=await invoke<{items:Summary[],total:number}>('list',{scope:effectiveScope(archived?'archive':'active'),filter:{
       offset,archived,status:filter.value,query:search.value,sort:sort.value
     }})
     await catalogReady
@@ -187,6 +223,11 @@ async function load(){
       if(search.value.trim()||filter.value){
         panel.innerHTML=emptyState('search',t("Ничего не найдено"),t("Попробуйте другой запрос или сбросьте фильтры."),t("Сбросить фильтры"))
         el('article button').onclick=()=>{search.value=filter.value='';refresh()}
+        return
+      }
+      if(effectiveScope(archived?'archive':'active').kind!=='all'){
+        panel.innerHTML=emptyState('profiles',tr('В этом срезе нет вакансий','No applications in this scope'),tr('Посмотрите все резюме на этой странице или выберите другой профиль.','View all résumés on this page, or choose a different profile.'),tr('Показать все резюме','Show all résumés'))
+        panel.querySelector('button')!.onclick=()=>{setPageScope(archived?'archive':'active',{kind:'all'});refresh()}
         return
       }
       panel.innerHTML=archived?emptyState('archive',t("Архив пуст"),t("Здесь будут вакансии, которые вы перенесёте в архив.")):emptyState('active',t("Добавьте первую вакансию"),t("Для начала достаточно компании и должности."),t("Добавить вакансию"))
@@ -230,7 +271,18 @@ function emptyState(symbol:string,title:string,description:string,action=''){
   // Every argument is a static interface string, never a database value.
   return `<article class="blank"><div class="blank-mark">${icon(symbol)}</div><h2>${title}</h2><p>${description}</p>${action?`<button>${action}</button>`:''}</article>`
 }
+const currentPage=()=>document.body.dataset.view??'active'
+let scopesReady=false,registryRevision=0
+const renderScopes=scopeControls(el('#resume-scope'),()=>{
+  const page=currentPage()
+  if(scopedPage(page)||page==='profiles')button(page).click()
+  else renderScopes(page)
+},page=>button(page).click())
 function present(page:string){
+  el('#resume-saved').hidden=true
+  if(!drillScope(page))clearDrill()
+  if(page!=='active'&&page!=='archive')lastListKey=''
+  renderScopes(page)
   const [title,subtitle]=destinations[page]
   for(const btn of document.querySelectorAll<HTMLButtonElement>('nav button')){
     const active=btn.id===page
@@ -260,9 +312,11 @@ button('dashboard').onclick=async()=>{
   panel.textContent=t("Загрузка…")
   try{
     const view=await dashboard(events,openApplication,(date,step)=>{
+      setDrill('analytics',effectiveScope('dashboard'),'dashboard')
       report.selectDay(date,step)
       button('analytics').click()
     },tasks.open,key=>{
+      setDrill('active',effectiveScope('dashboard'),'dashboard')
       archived=false;offset=0;search.value='';filter.value=key
       void load()
     })
@@ -272,12 +326,18 @@ button('dashboard').onclick=async()=>{
     }
   }catch{if(seq===request)panel.textContent=t("Не удалось загрузить обзор")}
 }
+button('profiles').onclick=()=>{
+  showPage('profiles',tr('Резюме','Résumés'))
+  el('section').replaceChildren(resumeLibrary(()=>renderScopes(currentPage())))
+}
 button('backups').onclick=()=>{
   showPage('backups',t("Данные"))
   el('section').replaceChildren(transfer(),backups())
 }
 function goToExport(){
+  const source=currentPage(),scope=effectiveScope(source)
   button('backups').click()
+  if(scope.kind!=='all')configureCardExport(el('#view .data-transfer'),scope,source==='archive'?'archived':source==='active'?'active':'all')
   // The Data view owns export formats and confirmation. Navigation alone
   // must never create or write an export file.
   const target=el<HTMLElement>('#view').querySelector<HTMLSelectElement>('[data-format]')
@@ -325,7 +385,7 @@ button('analytics').onclick=async()=>{
   function elOrCreateOverview(){
     const details=document.createElement('details')
     details.className='overview'
-    details.innerHTML=`<summary>${t("Все вакансии за всё время")}</summary>`
+    details.innerHTML=`<summary>${effectiveScope('analytics').kind==='all'?t("Все вакансии за всё время"):tr('Итоги выбранного профиля за всё время','All-time totals for this scope')}</summary>`
     details.ontoggle=async()=>{
       if(!details.open||details.childElementCount>1)return
       details.ontoggle=null
@@ -349,10 +409,12 @@ async function update(deleting:boolean){
   pending=true
   modal.inert=true
   modal.setAttribute('aria-busy','true')
+  let savedOutside:{id:number,source:string}|null=null
   try{
     if(deleting)await invoke('remove',{id:current})
     else{
-      const id=await invoke<number>('save',{stages:steps.read(),item:{id:current,archived:archiveOption.checked,company:company.value,position:position.value,status:status.value,notes:notes.value,details:editor.read()}})
+      const id=await invoke<number>('save',{stages:steps.read(),item:{id:current,archived:archiveOption.checked,company:company.value,position:position.value,status:status.value,notes:notes.value,details:detailsForSave()}})
+      if(scopedPage(currentPage())&&!matchesScope(effectiveScope(currentPage()),assignment.read()))savedOutside={id,source:currentPage()}
       if(!current || archived!==archiveOption.checked){offset=0;search.value=filter.value=''}
       archived=archiveOption.checked
       if(!archived&&!el('#follow-up').hidden&&el<HTMLInputElement>('#follow-up input').checked){
@@ -369,7 +431,13 @@ async function update(deleting:boolean){
     else if(directory.root.isConnected)await directory.refresh()
     else if(kanban.root.isConnected)await kanban.refresh()
     else if(schedule.root.isConnected)await schedule.refresh()
+    else if(currentPage()==='profiles'||currentPage()==='backups')button(currentPage()).click()
     else await load()
+    if(savedOutside&&currentPage()===savedOutside.source){
+      const id=savedOutside.id,notice=el('#resume-saved'),open=document.createElement('button')
+      open.type='button';open.textContent=tr('Открыть карточку','Open application');open.onclick=()=>void openApplication(id)
+      notice.replaceChildren(tr('Отклик сохранён вне текущего среза.','Application saved outside the current résumé scope.'),open);notice.hidden=false
+    }
   }catch{alert(t("Не удалось записать изменения. Попробуйте ещё раз."))}
   finally{pending=false;modal.inert=false;modal.removeAttribute('aria-busy')}
 }
@@ -386,7 +454,11 @@ window.onkeydown=e=>{
   }
 }
 async function initialize(){
-  demo=await isDemo()
+  el('aside nav').inert=true;el('#resume-scope').inert=true;button('add').disabled=true
+  const results=await Promise.all([isDemo(),refreshCatalog()])
+  demo=results[0]
+  initScopes(demo);scopesReady=true;button('add').disabled=false;el('aside nav').inert=false;el('#resume-scope').inert=false
+  if(request&&scopedPage(currentPage()))button(currentPage()).click()
   if(demo){
     demoBadge(el('#demo-indicator'))
     const alreadySelected=document.body.dataset.view

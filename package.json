@@ -7,7 +7,7 @@
     "dev": "vite --host 127.0.0.1 --port 1420 --strictPort",
     "build": "tsc --noEmit && vite build",
     "tauri": "tauri",
-    "test:ui": "npm run build && node tests/editor.mjs && node tests/workspace.mjs && node tests/transfer.mjs && node tests/insights.mjs && node tests/drafts.mjs && node tests/demo.mjs",
+    "test:ui": "npm run build && node tests/editor.mjs && node tests/workspace.mjs && node tests/transfer.mjs && node tests/insights.mjs && node tests/drafts.mjs && node tests/demo.mjs && node tests/resume-workspace.mjs && node tests/resume-comparison.mjs",
     "release:macos": "bash scripts/release-macos.sh",
     "release:all": "python3 -B scripts/desktop-release.py start",
     "release:fetch": "python3 -B scripts/desktop-release.py fetch",

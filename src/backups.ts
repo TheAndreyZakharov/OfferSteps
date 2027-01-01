@@ -8,7 +8,7 @@ export function backups() {
   root.className='backups'
   root.innerHTML=`
     <header><h2>${t("Резервные копии")}</h2><button class="primary">${t("Создать копию")}</button></header>
-    <p>${t("Копии хранятся на этом компьютере в папке backups рядом с базой OfferSteps. Они содержат все вакансии, заметки и историю собеседований.")}</p>
+    <p>${t("Копия SQLite включает всю базу и содержимое всех прикреплённых PDF, независимо от фильтров. Она не зашифрована и хранится на этом компьютере в папке backups рядом с базой OfferSteps.")}</p>
     <p role="status"></p><div></div>
     <dialog aria-labelledby="restore-title"><h2 id="restore-title">${t("Восстановить данные?")}</h2><p></p>
       <footer><button>${t("Отмена")}</button><button class="primary">${t("Восстановить")}</button></footer>
@@ -49,7 +49,7 @@ export function backups() {
     try{
       const entries=await invoke<Snapshot[]>('backups',{action,timestamp})
       list.replaceChildren(...entries.map(show))
-      if(action==='restore')window.dispatchEvent(new Event('offersteps-imported'))
+      if(action==='restore')window.dispatchEvent(new CustomEvent('offersteps-imported',{detail:{replaced:true}}))
       message.textContent=action==='create'?t("Копия сохранена"):action==='restore'?t("Данные восстановлены. Предыдущая база сохранена."):entries.length?'':t("Пока нет резервных копий")
     }catch{
       message.textContent=action==='restore'?t("Не удалось восстановить копию. Проверьте файл и свободное место."):t("Не удалось прочитать или сохранить копии.")

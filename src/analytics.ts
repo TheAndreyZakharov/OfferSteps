@@ -1,3 +1,4 @@
+import { effectiveScope } from './resume-scope'
 import { t } from './locale'
 import { invoke } from '@tauri-apps/api/core'
 
@@ -8,7 +9,7 @@ const labels = {
 }
 
 export async function analytics() {
-  const data = await invoke<Record<keyof typeof labels, number>>('metrics')
+  const data = await invoke<Record<keyof typeof labels, number>>('metrics',{scope:effectiveScope('analytics')})
   const view = document.createElement('div')
   view.className = 'metrics'
   view.innerHTML = `<h2>${t("За всё время")}</h2>

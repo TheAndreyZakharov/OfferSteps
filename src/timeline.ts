@@ -1,3 +1,4 @@
+import {effectiveScope,scopeKey} from './resume-scope'
 import { t, language } from './locale'
 import {invoke} from '@tauri-apps/api/core'
 
@@ -19,11 +20,13 @@ export function timeline(labels:Record<string,string>,open:(id:number,steps:bool
   }
   prev.onclick=()=>{offset-=50;void refresh()}
   next.onclick=()=>{offset+=50;void refresh()}
+  let previousScope=''
   async function refresh(){
+    const key=scopeKey(effectiveScope('timeline'));if(key!==previousScope){previousScope=key;offset=0;content.replaceChildren()}
     const seq=++revision
     footer.hidden=true
     try{
-      const rows=await invoke<Activity[]>('timeline',{query:search.value,offset})
+      const rows=await invoke<Activity[]>('timeline',{scope:effectiveScope('timeline'),query:search.value,offset})
       if(seq!==revision)return
       content.replaceChildren()
       if(!rows.length&&offset){offset-=50;void refresh();return}

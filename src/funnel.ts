@@ -1,3 +1,5 @@
+import { effectiveScope, type ResumeScope } from './resume-scope'
+import { resumeComparison } from './resume-comparison'
 import { t, language } from './locale'
 import { invoke } from '@tauri-apps/api/core'
 import { tr, number } from './insight-model'
@@ -7,7 +9,7 @@ import { chartTooltip } from './chart-tooltip'
 type Group = { name:string, count:number, offers:number, invited:number }
 type Report = {
   counts:number[], overlap:number[], sources:Group[], resumes:Group[], source_total:number, resume_total:number,
-  open:number, rejected:number, withdrawn:number, silent:number, progress?:Progress
+  open:number, rejected:number, withdrawn:number, silent:number, progress?:Progress, trend?:[string,number,number][]
 }
 type Member = { id:number, company:string, position:string, applied:string, status?:string,last_activity?:string|null,planned_day?:string|null }
 const milestones=[t("Отклики"),t("Приглашения"),t("Интервью пройдены"),t("Офферы"),t("Офферы приняты")]
@@ -34,6 +36,7 @@ export function funnel(open:(id:number)=>Promise<void>){
   root.querySelector('.period')!.append(attentionLabel)
   const panel=root.querySelector<HTMLElement>('.report')!
   const chips=root.querySelector<HTMLElement>('.chips')!
+  const profiles=resumeComparison(milestones,open);panel.before(profiles.root)
   let source:string|null=null,resume:string|null=null,revision=0,queuedStep:number|null=null
   const filter=()=>({from:from.value,until:until.value,source,resume,attentionDays:Number(attention.value)})
   const choose=(key:'source'|'resume',name:string|null)=>{
@@ -47,10 +50,11 @@ export function funnel(open:(id:number)=>Promise<void>){
     queuedStep=null
     from.value=until.value=''
     attention.value='14'
+    profiles.reset()
     source=resume=null
     void refresh()
   }
-  function comparison(title:string,groups:Group[],key:'source'|'resume',total:number,seq:number){
+  function comparison(title:string,groups:Group[],key:'source'|'resume',total:number,seq:number,scope:ResumeScope){
     const cohort=filter()
     const block=element('details')
     block.open=true
@@ -76,7 +80,7 @@ export function funnel(open:(id:number)=>Promise<void>){
       more.disabled=true
       more.textContent=t("Загрузка…")
       try{
-        const page=await invoke<Group[]>('funnel_groups',{filter:cohort,dimension:key,offset:cursor})
+        const page=await invoke<Group[]>('funnel_groups',{scope,filter:cohort,dimension:key,offset:cursor})
         if(seq!==revision)return
         append(page)
         more.textContent=t("Показать ещё")
@@ -89,7 +93,8 @@ export function funnel(open:(id:number)=>Promise<void>){
   }
 
   async function refresh(){
-    const seq=++revision
+    const seq=++revision,scope=effectiveScope('analytics'),requestFilter=filter()
+    profiles.pause()
     chips.replaceChildren()
     for(const key of ['source','resume'] as const){
       const name=filter()[key]
@@ -104,9 +109,10 @@ export function funnel(open:(id:number)=>Promise<void>){
     }
     panel.textContent=t("Расчёт…")
     let data:Report
-    try{data=await invoke<Report>('funnel',{filter:filter()})}
+    try{data=await invoke<Report>('funnel',{scope,filter:requestFilter})}
     catch{if(seq===revision)panel.textContent=t("Не удалось рассчитать воронку");return}
     if(seq!==revision)return
+    profiles.update(requestFilter,scope,data)
     const {counts,overlap}=data
     if(!counts[0]){
       queuedStep=null
@@ -154,7 +160,7 @@ export function funnel(open:(id:number)=>Promise<void>){
           more.disabled=true
           more.textContent=t("Загрузка…")
           try{
-            const entries=await invoke<Member[]>('funnel_members',{filter:filter(),step,offset})
+            const entries=await invoke<Member[]>('funnel_members',{scope,filter:requestFilter,step,offset})
             if(seq!==revision||token!==selection)return
             for(const item of entries){
               const link=element('button',item.company+' · '+item.position+' · '+item.applied)
@@ -177,7 +183,7 @@ export function funnel(open:(id:number)=>Promise<void>){
     panel.append(members)
     panel.append(element('p',t("Включены архивные вакансии с датой отклика или статусом отправки в истории. Последний столбец показывает долю вакансий с предыдущего этапа, дошедших до этого. Пропущенные этапы не засчитываются.")))
     if(data.progress){
-      const snapshot=data.progress,cohort=filter(),detail=element('div')
+      const snapshot=data.progress,cohort=requestFilter,detail=element('div')
       detail.className='pipeline-members';detail.hidden=true;detail.id='funnel-progress-members'
       let currentButton:HTMLButtonElement|null=null,token=0
       const map=pipeline(snapshot,counts[0],(phase,bucket:Bucket,count,title,button)=>{
@@ -200,7 +206,7 @@ export function funnel(open:(id:number)=>Promise<void>){
         const fetch=async()=>{
           more.disabled=true;notice.textContent=t("Загрузка…")
           try{
-            const entries=await invoke<Member[]>('funnel_members',{filter:cohort,step:phase,bucket,asOf:snapshot.as_of,offset})
+            const entries=await invoke<Member[]>('funnel_members',{scope,filter:cohort,step:phase,bucket,asOf:snapshot.as_of,offset})
             if(seq!==revision||request!==token)return
             for(const item of entries){
               const record=element('button',item.company+' · '+item.position)
@@ -231,7 +237,7 @@ export function funnel(open:(id:number)=>Promise<void>){
       outcomes.append(tile)
     }
     panel.append(outcomes,element('p',t("Незавершённые процессы входят в число откликов. При малой выборке сравнивайте абсолютные значения. Нажмите на группу, чтобы отфильтровать воронку.")),
-      comparison(t("Источники вакансий"),data.sources,'source',data.source_total??data.sources.length,seq),comparison(t("Версии резюме"),data.resumes,'resume',data.resume_total??data.resumes.length,seq))
+      comparison(t("Источники вакансий"),data.sources,'source',data.source_total??data.sources.length,seq,scope),comparison(tr("Текстовые метки резюме","Résumé text labels"),data.resumes,'resume',data.resume_total??data.resumes.length,seq,scope))
     if(queuedStep!==null){const step=queuedStep;queuedStep=null;buttons[step]?.click()}
   }
   function selectDay(date:string,step?:number){

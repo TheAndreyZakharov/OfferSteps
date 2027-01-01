@@ -1,3 +1,4 @@
+import {effectiveScope,scopeKey} from './resume-scope'
 import { t, language } from './locale'
 import { invoke } from '@tauri-apps/api/core'
 
@@ -44,7 +45,9 @@ export function calendar(open:(id:number,steps:boolean)=>Promise<void>,reminder:
   buttons[2].onclick=()=>navigate(1)
   select.onchange=()=>{offset=0;mode=select.value as Mode;void refresh()}
 
+  let previousScope=''
   async function refresh(){
+    const key=scopeKey(effectiveScope('calendar'));if(key!==previousScope){previousScope=key;offset=0}
     const seq=++revision
     const first=new Date(focus.getFullYear(),focus.getMonth(),1)
     const start=mode==='month'?shift(first,-weekday(first)):mode==='week'?shift(focus,-weekday(focus)):focus
@@ -60,8 +63,8 @@ export function calendar(open:(id:number,steps:boolean)=>Promise<void>,reminder:
     try{
       ;[daysWithItems,entries]=await Promise.all([
         mode==='day' ? Promise.resolve([] as [string,number][]) :
-          invoke<[string,number][]>('schedule_days',{start:localDate(start),end:localDate(end)}),
-        invoke<Entry[]>('schedule',{start:localDate(focus),end:localDate(shift(focus,1)),offset})
+          invoke<[string,number][]>('schedule_days',{scope:effectiveScope('calendar'),start:localDate(start),end:localDate(end)}),
+        invoke<Entry[]>('schedule',{scope:effectiveScope('calendar'),start:localDate(focus),end:localDate(shift(focus,1)),offset})
       ])
     }catch{
       if(seq===revision)agenda.textContent=t("Не удалось загрузить расписание")

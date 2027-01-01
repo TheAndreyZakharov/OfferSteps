@@ -1,3 +1,4 @@
+import {effectiveScope,scopeKey} from './resume-scope'
 import { t, language } from './locale'
 import { invoke } from '@tauri-apps/api/core'
 import type { Summary } from './table'
@@ -124,12 +125,14 @@ export function board(statuses:Record<string,string>,open:(id:number)=>Promise<v
     return col
   }
 
+  let previousScope=''
   async function refresh(){
+    const key=scopeKey(effectiveScope('board'));if(key!==previousScope){previousScope=key;offsets.clear();grid.replaceChildren();drag=null}
     const seq=++generation
     try{
       const values=custom()
       const lanes=values.length?[...standardLanes,{name:language==='en'?'Custom statuses':'Свои статусы',states:values}]:standardLanes
-      const data=await invoke<Record<string,Page>>('board',{limits:lanes.map(lane=>({
+      const data=await invoke<Record<string,Page>>('board',{scope:effectiveScope('board'),limits:lanes.map(lane=>({
         states:lane.states,limit:pageSize,offset:offsets.get(lane.name)??0
       }))})
       if(seq!==generation)return

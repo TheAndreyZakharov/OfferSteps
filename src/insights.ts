@@ -1,3 +1,4 @@
+import { effectiveScope } from './resume-scope'
 import { invoke } from '@tauri-apps/api/core'
 import { chartTooltip } from './chart-tooltip'
 import { calendar, compareOffers, flow, histogram, outcomes, scatter, section, timeline } from './insight-charts'
@@ -9,7 +10,7 @@ type Field=[string,string,string?]
 type ReportTab='overview'|'stages'|'signals'
 const fields=(): Field[]=>[
   ['company',tr('Компания содержит','Company contains')],['position',tr('Должность содержит','Role contains')],
-  ['grade',tr('Грейд','Grade')],['source',tr('Источник','Source')],['resume',tr('Версия резюме','Résumé version')],
+  ['grade',tr('Грейд','Grade')],['source',tr('Источник','Source')],['resume',tr('Текстовая метка резюме','Résumé text label')],
   ['workMode',tr('Формат работы','Work arrangement')],['location',tr('Местоположение содержит','Location contains')],
   ['stage',tr('Название этапа','Stage name')],['reason',tr('Причина отказа содержит','Reason contains')],
   ['tag',tr('Тег','Tag')],['minRating',tr('Оценка вакансии от','Min vacancy rating'),'rating'],
@@ -106,7 +107,7 @@ function signals(r:Report,inspect:Inspect){
   const party:Record<string,string>={employer:tr('Работодатель','Employer'),candidate:tr('Кандидат','Candidate'),stage:tr('Этап','Stage')}
   const dimensions:Record<string,string>={vacancy:tr('Вакансия','Vacancy'),company:tr('Компания','Company'),offer:tr('Оффер','Offer'),
     interview:tr('Собеседование','Interview'),preparation:tr('Подготовка','Preparation'),performance:tr('Выступление','Performance')}
-  const comparison=(dim:'source'|'resume',rows:Report['sources'])=>detailTable(dim==='source'?tr('Источники','Sources'):tr('Версии резюме','Résumé versions'),
+  const comparison=(dim:'source'|'resume',rows:Report['sources'])=>detailTable(dim==='source'?tr('Источники','Sources'):tr('Текстовые метки резюме','Résumé text labels'),
     tr('До 20 групп в текущей выборке. Пустое значение — отдельная группа.','Up to 20 groups in this cohort. Missing values form their own group.'),
     [tr('Группа','Group'),tr('Отклики','Submitted'),tr('Приглашения','Invited'),tr('Офферы','Offers'),tr('В оффер','Offer rate')],
     rows.map(([key,n,i,o])=>({cells:[key||tr('Не указано','Not specified'),number(n),number(i),number(o),percent(o,n)],facet:{kind:dim,key}})),inspect)
@@ -123,6 +124,7 @@ function signals(r:Report,inspect:Inspect){
   )
 }
 export function insights(open:(id:number)=>Promise<void>):HTMLElement {
+  const reportScope=effectiveScope('analytics') // snapshot shared by every chart and its drilldowns
   const root=el('div');root.className='insights'
   root.append(el('h2',tr('Исследование откликов','Application insights')),el('p',tr('Изучите, где меняется результат и сколько длится отбор. Выберите показатель, чтобы открыть записи, из которых он рассчитан.',
     'See where outcomes change and how long hiring takes. Select a metric to explore the applications behind it.')))
@@ -172,7 +174,7 @@ export function insights(open:(id:number)=>Promise<void>):HTMLElement {
     const fetch=async()=>{
       const token=++request;more.disabled=true;status.textContent=tr('Загрузка…','Loading…')
       try{
-        const items=await invoke<Member[]>('insight_members',{filter:filters,facet,offset})
+        const items=await invoke<Member[]>('insight_members',{scope:reportScope,filter:filters,facet,offset})
         if(token!==request||!dialog.open)return
         for(const [id,company,role,date] of items.slice(0,30)){
           const b=btn('',()=>{dialog.close();void open(id)});b.append(el('strong',company),el('span',role+' · '+date));rows.append(b)
@@ -222,7 +224,7 @@ export function insights(open:(id:number)=>Promise<void>):HTMLElement {
     dirty=false;pin.disabled=true;data=null;baseReport=null;current={...f}
     hint.textContent=tr('Расчёт…','Calculating…');results.replaceChildren();results.ariaBusy='true'
     try{
-      const [r,b]=await Promise.all([invoke<Report>('insights',{filter:f}),reference?invoke<Report>('insights',{filter:reference}):Promise.resolve(null)])
+      const [r,b]=await Promise.all([invoke<Report>('insights',{scope:reportScope,filter:f}),reference?invoke<Report>('insights',{scope:reportScope,filter:reference}):Promise.resolve(null)])
       if(seq!==revision)return
       data=r;baseReport=b;if(!dirty)hint.textContent='';draw()
     }catch{if(seq===revision){hint.textContent=tr('Не удалось рассчитать отчёт.','The report could not be calculated.');results.replaceChildren(btn(tr('Повторить','Retry'),()=>void load(f)))}}

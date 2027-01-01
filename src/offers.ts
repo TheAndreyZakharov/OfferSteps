@@ -1,3 +1,4 @@
+import {effectiveScope,scopeKey} from './resume-scope'
 import { t, language } from './locale'
 import {invoke} from '@tauri-apps/api/core'
 
@@ -132,11 +133,13 @@ export function offers(statuses:Record<string,string>,open:(id:number)=>Promise<
     }
     panel.append(table)
   }
+  let previousScope=''
   async function refresh(resetSelection=false){
+    const key=scopeKey(effectiveScope('offers'));if(key!==previousScope){previousScope=key;offset=0;resetSelection=true}
     if(resetSelection){selected.clear();comparing=false}
     const seq=++revision
     try{
-      const records=await invoke<Offer[]>('offers',{offset,includeArchive:archived.checked})
+      const records=await invoke<Offer[]>('offers',{scope:effectiveScope('offers'),offset,includeArchive:archived.checked})
       if(seq!==revision)return
       if(!records.length&&offset){offset-=30;void refresh();return}
       page=records

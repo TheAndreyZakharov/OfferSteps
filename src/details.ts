@@ -8,7 +8,7 @@ const groups: [string, Field[]][] = [
     ['description',t("Описание"),'textarea']
   ]],
   [t("Отклик и контакты"), [
-    ['applied_on',t("Дата отклика"),'date'], ['resume',t("Версия резюме")],
+    ['applied_on',t("Дата отклика"),'date'], ['resume',language==='ru'?'Прежняя метка резюме (текст)':'Legacy résumé label (text)'],
     ['last_contact',t("Последний контакт"),'date'], ['recruiter',t("Контакты рекрутера"),'textarea']
   ]],
   [t("Зарплата в месяц"), [

@@ -1,3 +1,4 @@
+import {effectiveScope,scopeKey} from './resume-scope'
 import { t, language } from './locale'
 import {invoke} from '@tauri-apps/api/core'
 import {listen} from '@tauri-apps/api/event'
@@ -114,11 +115,13 @@ export function reminders(open:(id:number)=>Promise<void>,navigate:()=>void){
     }))
     return line
   }
+  let previousScope=''
   async function refresh(){
+    const key=scopeKey(effectiveScope('reminders'));if(key!==previousScope){previousScope=key;offset=0;content.replaceChildren()}
     const seq=++revision
     toast.hidden=true
     try{
-      const entries=await invoke<Reminder[]>('reminders',{done:state.value==='done',offset})
+      const entries=await invoke<Reminder[]>('reminders',{scope:effectiveScope('reminders'),done:state.value==='done',offset})
       if(seq!==revision)return
       if(!entries.length&&offset){offset-=50;void refresh();return}
       content.replaceChildren(...entries.slice(0,50).map(row))

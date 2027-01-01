@@ -1,3 +1,4 @@
+import {scopeLabel} from './resume-scope'
 import { t } from './locale'
 import {invoke} from '@tauri-apps/api/core'
 import type {Details} from './details'
@@ -146,6 +147,12 @@ export function applicationTable(rows:Summary[],statuses:Record<string,string>,a
             bar.ariaLabel=`${t("Пройдено этапов ·")} `+item.company
             cell.append(caption,bar)
           }
+          continue
+        }
+        if(key==='resume'){
+          const id=item.details.resume_version_id
+          const label=typeof id==='number'?scopeLabel({kind:'version',id}):String(item.details.resume||'—')
+          cell.append(button(label,()=>edit(item.id)))
           continue
         }
         const value=String(key==='company'||key==='position'?item[key]:item.details[key]??'')
