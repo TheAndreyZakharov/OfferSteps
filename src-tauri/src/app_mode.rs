@@ -156,7 +156,9 @@ pub(crate) fn empty_records(db: &Connection) -> rusqlite::Result<bool> {
         AND NOT EXISTS(SELECT 1 FROM company_profiles)
         AND NOT EXISTS(SELECT 1 FROM offers)
         AND NOT EXISTS(SELECT 1 FROM reminders)
-        AND NOT EXISTS(SELECT 1 FROM custom_statuses)",
+        AND NOT EXISTS(SELECT 1 FROM custom_statuses)
+        AND NOT EXISTS(SELECT 1 FROM resume_profiles)
+        AND NOT EXISTS(SELECT 1 FROM resume_versions)",
         [],
         |r| r.get(0),
     )

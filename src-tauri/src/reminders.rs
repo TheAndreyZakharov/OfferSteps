@@ -112,11 +112,12 @@ fn update(db: &Connection, id: i64, action: Action) -> rusqlite::Result<()> {
 
 #[tauri::command]
 pub async fn reminders(
+    scope: Option<crate::resumes::Scope>,
     db: State<'_, Database>,
     done: bool,
     offset: u32,
 ) -> Result<Vec<Reminder>, String> {
-    run_db(db, move |db| list(db, done, offset)).await
+    crate::resumes::read(db, scope, move |db| list(db, done, offset)).await
 }
 #[tauri::command]
 pub async fn save_reminder(db: State<'_, Database>, item: Draft) -> Result<(), String> {

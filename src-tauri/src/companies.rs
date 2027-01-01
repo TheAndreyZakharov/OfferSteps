@@ -87,20 +87,22 @@ fn save(conn: &Connection, name: &str, notes: &str, rating: Option<u8>) -> rusql
 
 #[tauri::command]
 pub async fn companies(
+    scope: Option<crate::resumes::Scope>,
     db: State<'_, Database>,
     search: String,
     offset: u32,
 ) -> Result<Vec<Company>, String> {
-    crate::db_tasks::run_db(db, move |conn| directory(conn, &search, offset)).await
+    crate::resumes::read(db, scope, move |conn| directory(conn, &search, offset)).await
 }
 
 #[tauri::command]
 pub async fn company_profile(
+    scope: Option<crate::resumes::Scope>,
     db: State<'_, Database>,
     name: String,
     offset: u32,
 ) -> Result<Profile, String> {
-    crate::db_tasks::run_db(db, move |conn| profile(conn, &name, offset)).await
+    crate::resumes::read(db, scope, move |conn| profile(conn, &name, offset)).await
 }
 
 #[tauri::command]

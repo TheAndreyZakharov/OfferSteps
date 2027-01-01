@@ -389,6 +389,27 @@ fn stages(
     Ok(())
 }
 
+fn sample_age(i: usize) -> i32 {
+    let cycle = i / SCENARIOS.len();
+    let (history, flow) = SCENARIOS[i % SCENARIOS.len()];
+    let status = history.last().copied().unwrap_or("saved");
+    let terminal = matches!(
+        status,
+        "accepted" | "declined" | "rejected" | "withdrawn" | "closed" | "silent"
+    );
+    if flow == Unstarted && !terminal && status != "saved" && cycle <= 2 {
+        1 + ((i * 3 + cycle) % 8) as i32
+    } else if cycle == 0 {
+        10 + (i % 4) as i32
+    } else if terminal {
+        35 + ((i * 43) % 210) as i32
+    } else if cycle.is_multiple_of(3) {
+        45 + ((i * 13) % 75) as i32
+    } else {
+        12 + ((i * 19) % 28) as i32
+    }
+}
+
 fn content(tx: &Transaction, today: &str) -> Result<()> {
     for i in 0..176usize {
         let (history, flow) = SCENARIOS[i % SCENARIOS.len()];
@@ -398,17 +419,7 @@ fn content(tx: &Transaction, today: &str) -> Result<()> {
             status,
             "accepted" | "declined" | "rejected" | "withdrawn" | "closed" | "silent"
         );
-        let age = if flow == Unstarted && !terminal && status != "saved" && cycle <= 2 {
-            1 + ((i * 3 + cycle) % 8) as i32
-        } else if cycle == 0 {
-            10 + (i % 4) as i32
-        } else if terminal {
-            35 + ((i * 43) % 210) as i32
-        } else if cycle.is_multiple_of(3) {
-            45 + ((i * 13) % 75) as i32
-        } else {
-            12 + ((i * 19) % 28) as i32
-        };
+        let age = sample_age(i);
         let spacing = (age / (history.len() as i32 + 2)).clamp(1, 28);
         let start = -age;
         let submitted = day(tx, today, start)?;
@@ -573,6 +584,116 @@ fn content(tx: &Transaction, today: &str) -> Result<()> {
     Ok(())
 }
 
+// Run once, inside the fresh seed or the v11 → v12 migration of an already
+// marked DEV database. Do not recreate deleted records, infer a role from free
+// text, touch user-created applications, or overwrite previously assigned IDs.
+pub(crate) fn enrich_resumes(tx: &Transaction, upgrading: bool) -> Result<()> {
+    const PROFILES: [&str; 3] = [
+        "Software Engineering",
+        "Product and Design",
+        "Data and Operations",
+    ];
+    // The feature was requested for DEV even when existing jobs were edited or
+    // removed. Populate the new catalog once, independently of attribution.
+    let mut versions = [[0_i64; 2]; 3];
+    for (group, name) in PROFILES.iter().enumerate() {
+        tx.execute("INSERT INTO resume_profiles(name) VALUES(?)", [name])?;
+        let profile = tx.last_insert_rowid();
+        for (v, id) in versions[group].iter_mut().enumerate() {
+            let label = format!("v{}", v + 1);
+            tx.execute(
+                "INSERT INTO resume_versions(profile_id,label,pdf) VALUES(?,?,?)",
+                params![profile, label, crate::resumes::sample_pdf(name, &label)],
+            )?;
+            *id = tx.last_insert_rowid();
+        }
+    }
+    // The old seed didn't record its anchor day separately. Recover it from
+    // known sample URLs and their deterministic creation offsets; never infer
+    // an attachment for a user card. A changed timestamp can't shift the whole
+    // baseline if the other intact examples agree.
+    let baseline = if upgrading {
+        let mut days = std::collections::BTreeMap::<String, usize>::new();
+        let mut q=tx.prepare("SELECT date(created_at,'unixepoch','localtime',?3) FROM applications WHERE id=?1 AND url=?2")?;
+        for i in 0..176usize {
+            let values = params![
+                i as i64 + 1,
+                format!("https://example.invalid/demo-vacancy/{i}"),
+                format!("+{} days", sample_age(i) + 1)
+            ];
+            let mut row = q.query(values)?;
+            if let Some(date) = row
+                .next()?
+                .and_then(|r| r.get::<_, Option<String>>(0).ok().flatten())
+            {
+                *days.entry(date).or_default() += 1;
+            }
+        }
+        let Some((day, _)) = days.into_iter().max_by_key(|(_, n)| *n) else {
+            return Ok(());
+        };
+        let mut db = Connection::open_in_memory()?;
+        crate::migrate(&mut db)?;
+        let reference = db.transaction()?;
+        content(&reference, &day)?;
+        reference.commit()?;
+        Some(db)
+    } else {
+        None
+    };
+    for i in 0..176usize {
+        let cycle = i / SCENARIOS.len();
+        let n = (i * 3 + cycle * 2) % ROLES.len();
+        let company = COMPANIES[(i * 5 + cycle) % COMPANIES.len()];
+        let role = ROLES[n];
+        let position = if cycle.is_multiple_of(3) {
+            role.to_owned()
+        } else {
+            format!(
+                "{role} · {}",
+                ["Associate", "Mid", "Senior", "Lead"][cycle % 4]
+            )
+        };
+        let resume = RESUMES[(i * 3 + cycle) % RESUMES.len()];
+        let url = format!("https://example.invalid/demo-vacancy/{i}");
+        let id = i as i64 + 1;
+        let notes = if i.is_multiple_of(5) {
+            "## Заметки\n- Проверить формат работы\n- Уточнить размер команды\n- Подготовить вопросы к интервью"
+        } else {
+            "## Preparation\n- Ask about product ownership\n- Clarify working hours\n- Review relevant examples\n\nAll names and recruitment history are fictional."
+        };
+        let matched:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM applications WHERE id=? AND company=? AND position=? AND url=? AND resume=? AND notes=? AND resume_version_id IS NULL)",
+            params![id,company,position,url,resume,notes],|r|r.get(0))?;
+        // Keep a visible unassigned cohort in the sample, too.
+        if !matched || i.is_multiple_of(17) {
+            continue;
+        }
+        if let Some(reference) = &baseline {
+            // Compare every stored card field (including salary, notes,
+            // status, links and free text) to a fresh fictional row. A
+            // partial match is not enough, even if a sample URL is retained.
+            let card = |c: &Connection| {
+                c.query_row("SELECT * FROM applications WHERE id=?", [id], |r| {
+                    (0..r.as_ref().column_count())
+                        .map(|i| r.get::<_, rusqlite::types::Value>(i))
+                        .collect::<Result<Vec<_>>>()
+                })
+            };
+            if card(tx)? != card(reference)? {
+                continue;
+            }
+        }
+        let group = match n {
+            1 | 7 | 9 | 13 => 1,
+            4 | 11 | 15 => 2,
+            _ => 0,
+        };
+        let v = (i / 4 + cycle) % 2;
+        crate::resumes::assign(tx, id, Some(versions[group][v]))?;
+    }
+    Ok(())
+}
+
 pub(crate) fn initialize(db: &mut Connection) -> Result<()> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     match marker(&tx)? {
@@ -585,6 +706,7 @@ pub(crate) fn initialize(db: &mut Connection) -> Result<()> {
     }
     let today: String = tx.query_row("SELECT date('now','localtime')", [], |r| r.get(0))?;
     content(&tx, &today)?;
+    enrich_resumes(&tx, false)?;
     tx.pragma_update(None, "application_id", DEV_MARKER)?;
     tx.commit()
 }
@@ -750,5 +872,116 @@ mod tests {
         assert!(initialize(&mut db).is_err());
         assert_eq!(marker(&db).unwrap(), 0);
         assert_eq!(count(&db, "SELECT count(*) FROM applications"), 1);
+    }
+
+    #[test]
+    fn sample_registry_has_three_roles_two_distinct_valid_pdfs_and_nonempty_cohorts() {
+        let mut db = Connection::open_in_memory().unwrap();
+        crate::migrate(&mut db).unwrap();
+        initialize(&mut db).unwrap();
+        assert_eq!(count(&db, "SELECT count(*) FROM resume_profiles"), 3);
+        assert_eq!(
+            count(&db, "SELECT count(DISTINCT pdf) FROM resume_versions"),
+            6
+        );
+        let mut q=db.prepare("SELECT pdf,(SELECT count(*) FROM applications WHERE resume_version_id=v.id) FROM resume_versions v").unwrap();
+        for row in q
+            .query_map([], |r| Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, i64>(1)?)))
+            .unwrap()
+        {
+            let (pdf, n) = row.unwrap();
+            assert!(n > 0);
+            crate::resumes::validate_pdf(&pdf).unwrap();
+        }
+        assert!(
+            count(
+                &db,
+                "SELECT count(*) FROM applications WHERE resume_version_id IS NULL"
+            ) > 0
+        );
+    }
+
+    #[test]
+    fn existing_marked_v11_demo_is_enriched_once_without_replacing_any_user_data() {
+        let mut db = Connection::open_in_memory().unwrap();
+        crate::prepare_connection(&db).unwrap();
+        for sql in &crate::MIGRATIONS[..11] {
+            db.execute_batch(sql).unwrap();
+        }
+        let tx = db.transaction().unwrap();
+        content(&tx, "2027-01-01").unwrap();
+        tx.pragma_update(None, "application_id", DEV_MARKER)
+            .unwrap();
+        tx.execute_batch("UPDATE applications SET notes='User edit' WHERE id=2;
+            DELETE FROM applications WHERE id=3; UPDATE applications SET salary_min=2 WHERE id=6;
+            INSERT INTO applications(id,company,position,url,resume) VALUES(1000,'User data','Engineer','https://example.invalid/demo-vacancy/8','Core v3');").unwrap();
+        tx.commit().unwrap();
+        crate::migrate(&mut db).unwrap();
+        assert_eq!(count(&db, "SELECT count(*) FROM resume_versions"), 6);
+        assert_eq!(count(&db,"SELECT count(*) FROM applications WHERE (id=2 AND notes='User edit' OR id=1000 OR id=6 AND salary_min=2) AND resume_version_id IS NULL"),3);
+        assert_eq!(
+            count(&db, "SELECT count(*) FROM applications WHERE id=3"),
+            0
+        );
+        assert!(
+            count(
+                &db,
+                "SELECT count(*) FROM applications WHERE resume_version_id IS NOT NULL"
+            ) > 100
+        );
+        db.execute_batch("UPDATE applications SET resume_version_id=NULL WHERE id=4; UPDATE resume_profiles SET archived=1;").unwrap();
+        crate::migrate(&mut db).unwrap();
+        initialize(&mut db).unwrap();
+        assert_eq!(
+            count(&db, "SELECT count(*) FROM resume_profiles WHERE archived=1"),
+            3
+        );
+        assert_eq!(
+            count(
+                &db,
+                "SELECT count(*) FROM applications WHERE id=4 AND resume_version_id IS NULL"
+            ),
+            1
+        );
+    }
+
+    #[test]
+    fn empty_applications_but_user_resume_registry_is_not_an_empty_dev_database() {
+        let mut db = Connection::open_in_memory().unwrap();
+        crate::migrate(&mut db).unwrap();
+        db.execute(
+            "INSERT INTO resume_profiles(name) VALUES('Unmarked role')",
+            [],
+        )
+        .unwrap();
+        assert!(crate::app_mode::check_database(&db).is_err());
+        assert!(initialize(&mut db).is_err());
+        assert_eq!(marker(&db).unwrap(), 0);
+    }
+    #[test]
+    fn empty_marked_v11_demo_gets_all_pdfs_but_no_recreated_applications() {
+        let mut db = Connection::open_in_memory().unwrap();
+        for sql in &crate::MIGRATIONS[..11] {
+            db.execute_batch(sql).unwrap();
+        }
+        db.pragma_update(None, "application_id", DEV_MARKER)
+            .unwrap();
+        crate::migrate(&mut db).unwrap();
+        assert_eq!(
+            count(
+                &db,
+                "SELECT count(*) FROM resume_versions WHERE pdf IS NOT NULL"
+            ),
+            6
+        );
+        assert_eq!(count(&db, "SELECT count(*) FROM applications"), 0);
+        initialize(&mut db).unwrap();
+        assert_eq!(
+            count(
+                &db,
+                "SELECT count(*) FROM resume_versions WHERE pdf IS NOT NULL"
+            ),
+            6
+        );
     }
 }

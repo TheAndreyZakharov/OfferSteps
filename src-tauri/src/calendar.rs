@@ -70,12 +70,13 @@ fn range(
 
 #[tauri::command]
 pub async fn schedule(
+    scope: Option<crate::resumes::Scope>,
     db: State<'_, Database>,
     start: String,
     end: String,
     offset: Option<u32>,
 ) -> Result<Vec<Entry>, String> {
-    crate::db_tasks::run_db(db, move |conn| {
+    crate::resumes::read(db, scope, move |conn| {
         validate_range(conn, &start, &end)?;
         range(conn, &start, &end, false, offset.unwrap_or(0))
     })
@@ -115,11 +116,12 @@ pub(super) fn counts(
 
 #[tauri::command]
 pub async fn schedule_days(
+    scope: Option<crate::resumes::Scope>,
     db: State<'_, Database>,
     start: String,
     end: String,
 ) -> Result<Vec<(String, u32)>, String> {
-    crate::db_tasks::run_db(db, move |conn| counts(conn, &start, &end)).await
+    crate::resumes::read(db, scope, move |conn| counts(conn, &start, &end)).await
 }
 
 #[test]

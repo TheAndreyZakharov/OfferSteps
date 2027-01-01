@@ -65,8 +65,11 @@ pub(super) fn overview(db: &Connection, now: &str) -> rusqlite::Result<Dashboard
 }
 
 #[tauri::command]
-pub async fn dashboard(db: State<'_, Database>) -> Result<Dashboard, String> {
-    crate::db_tasks::run_db(db, move |db| {
+pub async fn dashboard(
+    scope: Option<crate::resumes::Scope>,
+    db: State<'_, Database>,
+) -> Result<Dashboard, String> {
+    crate::resumes::read(db, scope, move |db| {
         let now: String = db.query_row(
             "SELECT strftime('%Y-%m-%dT%H:%M','now','localtime')",
             [],

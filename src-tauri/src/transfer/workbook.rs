@@ -262,6 +262,29 @@ fn related<'a>(labels: &Labels<'a>, id: Cell) -> R<(Cell<'a>, Cell<'a>)> {
         _ => Err(INVALID),
     }
 }
+// The version ID is stable across full JSON restores. Repeat the profile ID and both
+// human labels beside it, so filtering the Applications sheet never needs a lookup formula.
+type ResumeMap<'a> = HashMap<i64, (i64, &'a str, &'a str)>;
+enum Links<'a> {
+    None,
+    Apps(&'a Labels<'a>),
+    Resumes(&'a ResumeMap<'a>),
+}
+fn resume_map(archive: &Archive) -> R<ResumeMap<'_>> {
+    let mut profiles = HashMap::new();
+    for row in rows(table(archive, "resume_profiles")?) {
+        profiles.insert(row.int("id")?, row.text("name")?);
+    }
+    let mut versions = HashMap::new();
+    for row in rows(table(archive, "resume_versions")?) {
+        let pid = row.int("profile_id")?;
+        versions.insert(
+            row.int("id")?,
+            (pid, *profiles.get(&pid).ok_or(INVALID)?, row.text("label")?),
+        );
+    }
+    Ok(versions)
+}
 // Keep every column in a source table. The preferred list controls the order only;
 // new columns aren't silently lost. Relationship labels and UTC dates are additive.
 fn raw_tab(
@@ -270,7 +293,7 @@ fn raw_tab(
     table: &Table,
     name: &str,
     preferred: &[&str],
-    links: Option<&Labels>,
+    links: Links,
 ) -> R<()> {
     let mut keys: Vec<&str> = preferred.to_vec();
     if keys.iter().any(|k| !table.columns.iter().any(|c| c == k)) {
@@ -284,7 +307,10 @@ fn raw_tab(
     let mut headers = vec![];
     for k in &keys {
         headers.push(*k);
-        if *k == "application_id" && links.is_some() {
+        if *k == "resume_version_id" && matches!(links, Links::Resumes(_)) {
+            headers.extend(["resume_profile_id", "resume_profile", "resume_version"])
+        }
+        if *k == "application_id" && matches!(links, Links::Apps(_)) {
             headers.extend(["company", "position"])
         }
         if *k == "created_at" {
@@ -296,7 +322,11 @@ fn raw_tab(
         budget,
         name,
         &headers,
-        if links.is_some() { 3 } else { 1 },
+        if matches!(links, Links::Apps(_)) {
+            3
+        } else {
+            1
+        },
     )?;
     for row in rows(table) {
         let mut values = Vec::with_capacity(headers.len());
@@ -304,9 +334,21 @@ fn raw_tab(
             let value = row.get(k)?;
             values.push(value);
             if *k == "application_id" {
-                if let Some(l) = links {
+                if let Links::Apps(l) = links {
                     let (c, p) = related(l, value)?;
                     values.extend([c, p]);
+                }
+            }
+            if *k == "resume_version_id" {
+                if let Links::Resumes(l) = links {
+                    values.extend(match value {
+                        Cell::Empty => [Cell::Empty; 3],
+                        Cell::Int(id) => {
+                            let (pid, p, v) = l.get(&id).ok_or(INVALID)?;
+                            [Cell::Int(*pid), Cell::Text(p), Cell::Text(v)]
+                        }
+                        _ => return Err(INVALID),
+                    });
                 }
             }
             if *k == "created_at" {
@@ -475,10 +517,11 @@ pub(super) fn export(archive: &Archive, counts: &Counts) -> R<Vec<u8>> {
     let mut budget = Budget::default();
     let apps = table(archive, "applications")?;
     let labels = labels(apps)?;
+    let resumes = resume_map(archive)?;
     {
         let mut guide = Tab::new(&mut book, &mut budget, "Read me", &["item", "value"], 1)?;
         for (item,value) in [
- ("OfferSteps","Complete business-data workbook (export only)"),("Scope","All applications, including archived; includes related entities and history. Not a filtered analytics report."),("Restore","Use the complete JSON export or a SQLite backup instead. This workbook is not an import file."),("Privacy","Sensitive, unencrypted data. Keep this file private."),("Applications","One row per card. Other sheets reference Applications.id with application_id."),("Companies","All known company names, profile details when saved; profile_saved distinguishes stored profiles; counts are derived."),("Status history","All stored status and archive/restore events with original event IDs."),("Stage revisions","One row per saved stage snapshot, including empty snapshots; latest=1 marks the current revision."),("Stages","One row per stage per revision. Filter latest=1 for current stages; stage_order starts at 1."),("Offers","All saved offer terms; salary is monthly, currency and gross/net are separate."),("Reminders","All stored reminders, including completed/hidden; due uses local wall-clock time."),("Statuses","Built-in and custom status names. archived/restored are history event types."),("Times","created_at = Unix seconds; created_at_utc is an Excel date/time in UTC. Interview and reminder times use local wall-clock time."),("Values","Amounts are integers in their saved currency; ratings use a 1–5 scale; 1/0 flags mean yes/no. Blank cells mean no saved value. Large integers are written as exact text."),("Formulas","User text is saved as literal cells, never evaluated as a formula.")]{guide.row(&[Cell::Text(item),Cell::Text(value)])?;}
+ ("OfferSteps","Complete business-data workbook (export only)"),("Scope","All applications, including archived; includes related entities and history. Not a filtered analytics report."),("Restore","Use the complete JSON export or a SQLite backup instead. This workbook is not an import file."),("Privacy","Sensitive, unencrypted data. Keep this file private."),("Applications","One row per card. Other sheets reference Applications.id with application_id."),("Resume profiles","One row per role, including archived and unused roles."),("Resume versions","One row per version with its role ID, archived flag and local attachment size in bytes at export time. No PDF contents, names or paths are included."),("Companies","All known company names, profile details when saved; profile_saved distinguishes stored profiles; counts are derived."),("Status history","All stored status and archive/restore events with original event IDs."),("Stage revisions","One row per saved stage snapshot, including empty snapshots; latest=1 marks the current revision."),("Stages","One row per stage per revision. Filter latest=1 for current stages; stage_order starts at 1."),("Offers","All saved offer terms; salary is monthly, currency and gross/net are separate."),("Reminders","All stored reminders, including completed/hidden; due uses local wall-clock time."),("Statuses","Built-in and custom status names. archived/restored are history event types."),("Times","created_at = Unix seconds; created_at_utc is an Excel date/time in UTC. Interview and reminder times use local wall-clock time."),("Values","Amounts are integers in their saved currency; ratings use a 1–5 scale; 1/0 flags mean yes/no. Blank cells mean no saved value. Large integers are written as exact text."),("Formulas","User text is saved as literal cells, never evaluated as a formula.")]{guide.row(&[Cell::Text(item),Cell::Text(value)])?;}
         guide.row(&[
             Cell::Text("Applications exported"),
             Cell::Int(counts.applications as i64),
@@ -511,6 +554,7 @@ pub(super) fn export(archive: &Archive, counts: &Counts) -> R<Vec<u8>> {
             "rating",
             "company_rating",
             "resume",
+            "resume_version_id",
             "currency",
             "salary_min",
             "salary_max",
@@ -523,7 +567,7 @@ pub(super) fn export(archive: &Archive, counts: &Counts) -> R<Vec<u8>> {
             "reason",
             "created_at",
         ],
-        None,
+        Links::Resumes(&resumes),
     )?;
     company_tab(&mut book, &mut budget, archive)?;
     raw_tab(
@@ -532,7 +576,7 @@ pub(super) fn export(archive: &Archive, counts: &Counts) -> R<Vec<u8>> {
         table(archive, "events")?,
         "Status history",
         &["id", "application_id", "status", "created_at"],
-        Some(&labels),
+        Links::Apps(&labels),
     )?;
     stage_tabs(&mut book, &mut budget, archive, &labels)?;
     raw_tab(
@@ -551,7 +595,7 @@ pub(super) fn export(archive: &Archive, counts: &Counts) -> R<Vec<u8>> {
             "responsibilities",
             "prospects",
         ],
-        Some(&labels),
+        Links::Apps(&labels),
     )?;
     raw_tab(
         &mut book,
@@ -568,9 +612,25 @@ pub(super) fn export(archive: &Archive, counts: &Counts) -> R<Vec<u8>> {
             "notified",
             "origin",
         ],
-        Some(&labels),
+        Links::Apps(&labels),
     )?;
     statuses(&mut book, &mut budget, archive)?;
+    raw_tab(
+        &mut book,
+        &mut budget,
+        table(archive, "resume_profiles")?,
+        "Resume profiles",
+        &["id", "name", "archived"],
+        Links::None,
+    )?;
+    raw_tab(
+        &mut book,
+        &mut budget,
+        table(archive, "resume_versions")?,
+        "Resume versions",
+        &["id", "profile_id", "label", "archived", "pdf_bytes"],
+        Links::None,
+    )?;
     let data = book.save_to_buffer().map_err(|_| IO)?;
     if data.len() > BYTES {
         return Err(LIMIT);

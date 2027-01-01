@@ -1,6 +1,6 @@
 use super::*;
 use calamine::{DataRef, Reader, Xlsx};
-use rusqlite::{params, types::ValueRef, Transaction};
+use rusqlite::{params, types::ValueRef, OptionalExtension, Transaction};
 use rust_xlsxwriter::{Format as CellFormat, Workbook};
 use serde_json::{Map, Value};
 use std::{collections::HashSet, io::Cursor};
@@ -29,6 +29,8 @@ const HEAD: &[&str] = &[
     "outcome",
     "reason",
     "tags",
+    "resume_profile",
+    "resume_version",
 ];
 fn numeric(k: &str) -> bool {
     matches!(
@@ -56,8 +58,10 @@ fn csv_unescape(s: &str) -> &str {
 
 pub(super) struct Card {
     app: Value,
+    link: Option<(String, String)>,
 }
 fn card(headers: &[String], cells: &[String]) -> R<Card> {
+    let (mut profile, mut version) = (String::new(), String::new());
     let mut main = Map::new();
     let mut details = Map::new();
     main.insert("notes".into(), Value::from(""));
@@ -78,6 +82,8 @@ fn card(headers: &[String], cells: &[String]) -> R<Card> {
                 }
                 main.insert(k.clone(), Value::from(label));
             }
+            "resume_profile" => profile = s.trim().into(),
+            "resume_version" => version = s.trim().into(),
             "notes" => {
                 main.insert(k.clone(), Value::from(s.as_str()));
             }
@@ -108,7 +114,12 @@ fn card(headers: &[String], cells: &[String]) -> R<Card> {
         }
     }
     main.insert("details".into(), Value::Object(details));
+    if profile.is_empty() != version.is_empty() {
+        return Err("resume_link");
+    }
+    let link = (!profile.is_empty()).then_some((profile, version));
     Ok(Card {
+        link,
         app: Value::Object(main),
     })
 }
@@ -145,7 +156,20 @@ pub(super) fn insert(tx: &Transaction, cards: &[Card]) -> R<Counts> {
             result.skipped += 1;
             continue;
         }
-        let application = serde_json::from_value(a.clone()).map_err(|_| INVALID)?;
+        let mut app = a.clone();
+        if let Some((profile, version)) = &card.link {
+            let id: Option<i64> = tx
+                .query_row(
+                    "SELECT v.id FROM resume_versions v JOIN resume_profiles p ON p.id=v.profile_id
+             WHERE p.name=?1 AND v.label=?2 AND p.archived=0 AND v.archived=0",
+                    params![profile, version],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(|_| DB)?;
+            app["details"]["resume_version_id"] = Value::from(id.ok_or("resume_link")?);
+        }
+        let application = serde_json::from_value(app).map_err(|_| INVALID)?;
         crate::applications::write_row(tx, application, None).map_err(|_| INVALID)?;
         result.applications += 1
     }
@@ -289,13 +313,22 @@ fn xlsx(buf: &[u8]) -> R<Vec<Card>> {
 pub(super) fn export(db: &Connection, format: Format, scope: Scope) -> R<(Vec<u8>, Counts)> {
     let scope = match scope {
         Scope::All => "1",
-        Scope::Active => "archived=0",
-        Scope::Archived => "archived=1",
+        Scope::Active => "a.archived=0",
+        Scope::Archived => "a.archived=1",
     };
+    let projection = HEAD
+        .iter()
+        .map(|&h| match h {
+            "resume_profile" => "p.name".into(),
+            "resume_version" => "v.label".into(),
+            _ => format!("a.{h}"),
+        })
+        .collect::<Vec<_>>()
+        .join(",");
     let mut st = db
         .prepare(&format!(
-            "SELECT {} FROM applications WHERE {scope} ORDER BY id",
-            HEAD.join(",")
+            "SELECT {projection} FROM applications a LEFT JOIN resume_versions v ON v.id=a.resume_version_id
+                LEFT JOIN resume_profiles p ON p.id=v.profile_id WHERE {scope} ORDER BY a.id"
         ))
         .map_err(|_| DB)?;
     let mut records = st.query([]).map_err(|_| DB)?;

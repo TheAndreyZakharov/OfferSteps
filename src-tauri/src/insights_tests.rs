@@ -196,3 +196,43 @@ fn pre_submission_milestones_are_not_forward_conversions_or_measured_responses()
     assert_eq!(r["summary"]["replyN"], 3);
     assert_eq!(r["summary"]["offerN"], 0);
 }
+
+#[test]
+fn every_detail_and_all_time_overview_respects_role_version_and_unassigned_scope() {
+    use crate::resumes::{scoped, Scope::*};
+    let mut db = database();
+    db.execute_batch(
+        "INSERT INTO resume_profiles(id,name) VALUES(1,'Role'),(2,'Other');
+       INSERT INTO resume_versions(id,profile_id,label) VALUES(11,1,'v1'),(21,2,'v1');
+       UPDATE applications SET resume_version_id=11 WHERE id IN (1,4);
+       UPDATE applications SET resume_version_id=21 WHERE id=2;",
+    )
+    .unwrap();
+    for (s, expected, metrics_n) in [
+        (Profile { id: 1 }, vec![1], 2),
+        (Version { id: 11 }, vec![1], 2),
+        (Version { id: 21 }, vec![2], 1),
+        (Unassigned, vec![3], 1),
+        (Version { id: 99 }, vec![], 0),
+    ] {
+        scoped(&mut db, Some(s), |c| {
+            let f = InsightFilter::default();
+            let r = report(c, &f)?;
+            let facet = Facet {
+                kind: "cohort".into(),
+                key: String::new(),
+                extra: String::new(),
+            };
+            let detail = facet
+                .members(c, &f, 0)?
+                .into_iter()
+                .map(|r| r.0)
+                .collect::<Vec<_>>();
+            assert_eq!(detail, expected);
+            assert_eq!(r["summary"]["submitted"], json!(expected.len()));
+            assert_eq!(crate::analytics::calculate(c)?.total, metrics_n);
+            Ok(())
+        })
+        .unwrap();
+    }
+}

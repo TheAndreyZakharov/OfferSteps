@@ -123,19 +123,21 @@ impl Facet {
 #[tauri::command]
 pub async fn insights(
     db: State<'_, Database>,
+    scope: Option<crate::resumes::Scope>,
     filter: InsightFilter,
 ) -> std::result::Result<Value, String> {
-    crate::db_tasks::run_db(db, move |conn| report(conn, &filter)).await
+    crate::resumes::read(db, scope, move |conn| report(conn, &filter)).await
 }
 
 #[tauri::command]
 pub async fn insight_members(
     db: State<'_, Database>,
+    scope: Option<crate::resumes::Scope>,
     filter: InsightFilter,
     facet: Facet,
     offset: u32,
 ) -> std::result::Result<Vec<(i64, String, String, String)>, String> {
-    crate::db_tasks::run_db(db, move |conn| facet.members(conn, &filter, offset)).await
+    crate::resumes::read(db, scope, move |conn| facet.members(conn, &filter, offset)).await
 }
 
 #[cfg(test)]

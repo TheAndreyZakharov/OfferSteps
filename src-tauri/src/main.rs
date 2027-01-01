@@ -18,9 +18,10 @@ const MIGRATIONS: &[&str] = &[
     include_str!("009_reminders.sql"),
     include_str!("010_rescheduling.sql"),
     include_str!("011_labels.sql"),
+    include_str!("012_resumes.sql"),
 ];
 
-fn migrate(db: &mut Connection) -> rusqlite::Result<()> {
+fn prepare_connection(db: &Connection) -> rusqlite::Result<()> {
     db.create_scalar_function(
         "fold",
         1,
@@ -28,7 +29,11 @@ fn migrate(db: &mut Connection) -> rusqlite::Result<()> {
             | rusqlite::functions::FunctionFlags::SQLITE_UTF8,
         |ctx| Ok(ctx.get::<String>(0)?.to_lowercase()),
     )?;
-    db.pragma_update(None, "foreign_keys", true)?;
+    db.pragma_update(None, "foreign_keys", true)
+}
+
+fn migrate(db: &mut Connection) -> rusqlite::Result<()> {
+    prepare_connection(db)?;
     let tx = db.transaction()?;
     let version = tx.pragma_query_value(None, "user_version", |row| row.get::<_, i32>(0))?;
     let remaining = MIGRATIONS
@@ -36,6 +41,10 @@ fn migrate(db: &mut Connection) -> rusqlite::Result<()> {
         .ok_or(rusqlite::Error::InvalidQuery)?;
     for sql in remaining {
         tx.execute_batch(sql)?;
+    }
+    #[cfg(feature = "demo")]
+    if version < 12 && app_mode::marker(&tx)? == app_mode::DEV_MARKER {
+        demo::enrich_resumes(&tx, true)?;
     }
     tx.commit()
 }
@@ -53,6 +62,7 @@ mod demo;
 mod funnel;
 mod offers;
 mod reminders;
+mod resumes;
 mod stages;
 mod statuses;
 mod storage;
@@ -93,6 +103,11 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             app_mode::app_mode,
+            resumes::resume_catalog,
+            resumes::save_resume_profile,
+            resumes::save_resume_version,
+            resumes::import_resume_pdf,
+            resumes::export_resume_pdf,
             reminders::reminders,
             reminders::reminder,
             reminders::save_reminder,

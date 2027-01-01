@@ -1,4 +1,6 @@
 use super::*;
+use crate::resumes::{validate_pdf, MAX_PDF};
+use base64::{engine::general_purpose::STANDARD, Engine as _};
 use rusqlite::{
     config::DbConfig,
     params_from_iter,
@@ -9,6 +11,8 @@ use std::collections::BTreeMap;
 
 // Closed identifiers: input never supplies SQL identifiers, SQL text, triggers or file paths.
 const TABLES: &[&str] = &[
+    "resume_profiles",
+    "resume_versions",
     "applications",
     "events",
     "stage_versions",
@@ -23,8 +27,57 @@ pub(super) struct Archive {
     format: String,
     version: u32,
     schema: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pdfs: Option<Pdfs>,
     #[serde(deserialize_with = "read_tables")]
     pub(super) tables: BTreeMap<String, Table>,
+}
+// Attachment values are confined to this section; ordinary text cells retain their 1 MiB limit.
+#[derive(Serialize, Deserialize, Debug)]
+#[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
+enum Pdfs {
+    Omitted {},
+    Included {
+        #[serde(deserialize_with = "read_attachments")]
+        attachments: Vec<Attachment>,
+    },
+}
+#[derive(Serialize, Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+struct Attachment {
+    version_id: i64,
+    base64: String,
+}
+fn read_attachments<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Attachment>, D::Error> {
+    Ok(Limited::<Attachment, RECORDS>::deserialize(d)?.0)
+}
+fn encoded_size(n: usize) -> usize {
+    n.div_ceil(3) * 4
+}
+fn collect_pdfs(db: &Connection, mut size: usize) -> R<Pdfs> {
+    let mut stmt = db
+        .prepare("SELECT id,pdf FROM resume_versions WHERE pdf IS NOT NULL ORDER BY id")
+        .map_err(|_| DB)?;
+    let mut query = stmt.query([]).map_err(|_| DB)?;
+    let mut attachments = Vec::new();
+    while let Some(r) = query.next().map_err(|_| DB)? {
+        let ValueRef::Blob(bytes) = r.get_ref(1).map_err(|_| DB)? else {
+            return Err(INVALID);
+        };
+        if bytes.len() > MAX_PDF {
+            return Err(LIMIT);
+        }
+        size += encoded_size(bytes.len());
+        if size > BYTES {
+            return Err(LIMIT);
+        }
+        validate_pdf(bytes).map_err(|_| INVALID)?;
+        attachments.push(Attachment {
+            version_id: r.get(0).map_err(|_| DB)?,
+            base64: STANDARD.encode(bytes),
+        });
+    }
+    Ok(Pdfs::Included { attachments })
 }
 #[derive(Serialize, Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
@@ -175,21 +228,36 @@ fn schema(db: &Connection) -> R<u32> {
             return Err("version");
         }
     }
-    db.pragma_query_value(None, "user_version", |r| r.get(0))
-        .map_err(|_| DB)
+    match db
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .map_err(|_| DB)?
+    {
+        v @ (11 | 12) => Ok(v),
+        _ => Err("version"),
+    }
 }
 impl Archive {
-    pub(super) fn from_db(db: &Connection) -> R<(Self, Counts)> {
+    pub(super) fn from_db(db: &Connection, include_pdfs: bool) -> R<(Self, Counts)> {
+        let schema = schema(db)?;
         let mut tables = BTreeMap::new();
         let mut counts = Counts::default();
         let mut size = 0;
         for &name in TABLES {
-            let cols = columns(db, name)?;
+            let mut cols = columns(db, name)?;
             if cols.is_empty() {
-                continue;
+                if schema == 11 && matches!(name, "resume_profiles" | "resume_versions") {
+                    continue;
+                }
+                return Err("version");
             }
+            let projection = if name == "resume_versions" {
+                metadata_columns(&mut cols)?;
+                "id,profile_id,label,archived,COALESCE(length(pdf),0)"
+            } else {
+                "*"
+            };
             let mut s = db
-                .prepare(&format!("SELECT * FROM {name} ORDER BY 1"))
+                .prepare(&format!("SELECT {projection} FROM {name} ORDER BY 1"))
                 .map_err(|_| DB)?;
             let mut q = s.query([]).map_err(|_| DB)?;
             let mut rows = Vec::new();
@@ -223,6 +291,14 @@ impl Archive {
                     cells.push(v)
                 }
                 validate_row(name, &cols, &cells)?;
+                if name == "resume_versions" && matches!(cells.last(),Some(Scalar::Int(n)) if *n>0)
+                {
+                    if include_pdfs {
+                        counts.pdfs_included += 1;
+                    } else {
+                        counts.pdfs_omitted += 1;
+                    }
+                }
                 rows.push(cells)
             }
             tables.insert(
@@ -236,23 +312,77 @@ impl Archive {
         Ok((
             Self {
                 format: "OfferSteps".into(),
-                version: 1,
-                schema: schema(db)?,
+                version: if schema == 11 { 1 } else { 2 },
+                schema,
+                pdfs: if schema == 11 {
+                    None
+                } else if include_pdfs {
+                    Some(collect_pdfs(db, size)?)
+                } else {
+                    Some(Pdfs::Omitted {})
+                },
                 tables,
             },
             counts,
         ))
     }
     pub(super) fn insert(&self, tx: &Transaction) -> R<Counts> {
-        if self.format != "OfferSteps" || self.version != 1 || self.schema != schema(tx)? {
+        let dest = schema(tx)?;
+        let legacy = matches!(
+            (self.version, self.schema, dest, &self.pdfs),
+            (1, 11, 11 | 12, None)
+        );
+        if self.format != "OfferSteps"
+            || !(legacy
+                || matches!(
+                    (self.version, self.schema, dest, &self.pdfs),
+                    (2, 12, 12, Some(_))
+                ))
+        {
             return Err("version");
+        }
+        let mut attachments = BTreeMap::new();
+        if let Some(Pdfs::Included {
+            attachments: supplied,
+        }) = &self.pdfs
+        {
+            for a in supplied {
+                if a.version_id <= 0
+                    || attachments
+                        .insert(a.version_id, a.base64.as_str())
+                        .is_some()
+                {
+                    return Err(INVALID);
+                }
+            }
         }
         let mut layout = Vec::new();
         let mut counts = Counts::default();
         for &name in TABLES {
-            let cols = columns(tx, name)?;
+            let mut cols = columns(tx, name)?;
             if cols.is_empty() {
+                if dest == 11 && matches!(name, "resume_profiles" | "resume_versions") {
+                    continue;
+                }
+                return Err("version");
+            }
+            if tx
+                .prepare(&format!("SELECT 1 FROM {name} LIMIT 1"))
+                .map_err(|_| DB)?
+                .exists([])
+                .map_err(|_| DB)?
+            {
+                return Err("occupied");
+            }
+            if legacy && matches!(name, "resume_versions" | "resume_profiles") {
                 continue;
+            }
+            let append_null = legacy && dest == 12 && name == "applications";
+            if append_null && cols.pop().is_none_or(|c| c.name != "resume_version_id") {
+                return Err("version");
+            }
+            if name == "resume_versions" {
+                metadata_columns(&mut cols)?;
             }
             let data = self.tables.get(name).ok_or(INVALID)?;
             if data
@@ -271,15 +401,7 @@ impl Archive {
             if counts.applications > ROWS || counts.applications + counts.related > RECORDS {
                 return Err(LIMIT);
             }
-            if tx
-                .prepare(&format!("SELECT 1 FROM {name} LIMIT 1"))
-                .map_err(|_| DB)?
-                .exists([])
-                .map_err(|_| DB)?
-            {
-                return Err("occupied");
-            }
-            layout.push((name, cols, data));
+            layout.push((name, cols, data, append_null));
         }
         if layout.len() != self.tables.len() {
             return Err(INVALID);
@@ -290,17 +412,51 @@ impl Archive {
         let before = tx.db_config(setting).map_err(|_| DB)?;
         tx.set_db_config(setting, false).map_err(|_| DB)?;
         let result = (|| -> R<()> {
-            for (name, cols, table) in &layout {
-                let placeholders = vec!["?"; cols.len()].join(",");
+            for (name, cols, table, append_null) in &layout {
+                let mut placeholders = vec!["?"; cols.len()].join(",");
+                if *append_null {
+                    placeholders.push_str(",NULL");
+                }
                 let mut insert = tx
                     .prepare(&format!("INSERT INTO {name} VALUES({placeholders})"))
                     .map_err(|_| DB)?;
                 for row in &table.rows {
                     validate_row(name, cols, row)?;
+                    let mut values: Vec<_> = row.iter().map(Scalar::sql).collect();
+                    if *name == "resume_versions" {
+                        let (Some(Scalar::Int(id)), Some(Scalar::Int(n))) =
+                            (row.first(), row.last())
+                        else {
+                            return Err(INVALID);
+                        };
+                        let n = usize::try_from(*n).map_err(|_| INVALID)?;
+                        values.pop();
+                        values.push(if n == 0 {
+                            Value::Null
+                        } else if matches!(&self.pdfs, Some(Pdfs::Included { .. })) {
+                            let encoded = attachments.remove(id).ok_or(INVALID)?;
+                            if encoded.len() != encoded_size(n) {
+                                return Err(INVALID);
+                            }
+                            let bytes = STANDARD.decode(encoded).map_err(|_| INVALID)?;
+                            if bytes.len() != n {
+                                return Err(INVALID);
+                            }
+                            validate_pdf(&bytes).map_err(|_| INVALID)?;
+                            counts.pdfs_included += 1;
+                            Value::Blob(bytes)
+                        } else {
+                            counts.pdfs_omitted += 1;
+                            Value::Null
+                        });
+                    }
                     insert
-                        .execute(params_from_iter(row.iter().map(Scalar::sql)))
+                        .execute(params_from_iter(values.iter()))
                         .map_err(|_| INVALID)?;
                 }
+            }
+            if !attachments.is_empty() {
+                return Err(INVALID);
             }
             if tx
                 .prepare("PRAGMA foreign_key_check")
@@ -317,6 +473,20 @@ impl Archive {
         Ok(counts)
     }
 }
+fn metadata_columns(cols: &mut [Column]) -> R<()> {
+    if cols
+        .iter()
+        .map(|c| c.name.as_str())
+        .ne(["id", "profile_id", "label", "archived", "pdf"])
+    {
+        return Err("version");
+    }
+    let pdf = cols.last_mut().ok_or("version")?;
+    pdf.name = "pdf_bytes".into();
+    pdf.integer = true;
+    pdf.required = true;
+    Ok(())
+}
 fn validate_row(table: &str, cols: &[Column], row: &[Scalar]) -> R<()> {
     if row.len() != cols.len() {
         return Err(INVALID);
@@ -325,8 +495,11 @@ fn validate_row(table: &str, cols: &[Column], row: &[Scalar]) -> R<()> {
         match v {
             Scalar::Null if !c.required => {}
             Scalar::Int(n) if c.integer => match c.name.as_str() {
-                "id" | "application_id" if *n <= 0 => return Err(INVALID),
-                "notified" | "done" if !matches!(n, 0 | 1) => return Err(INVALID),
+                "pdf_bytes" if *n < 0 || *n > MAX_PDF as i64 => return Err(LIMIT),
+                "id" | "application_id" | "resume_version_id" | "profile_id" if *n <= 0 => {
+                    return Err(INVALID)
+                }
+                "notified" | "done" | "archived" if !matches!(n, 0 | 1) => return Err(INVALID),
                 _ => {}
             },
             Scalar::Text(t) if !c.integer => {
@@ -352,6 +525,11 @@ fn validate_row(table: &str, cols: &[Column], row: &[Scalar]) -> R<()> {
                         return Err(INVALID)
                     }
                     ("reminders", "due") if !crate::validation::minute(t) => return Err(INVALID),
+                    ("resume_profiles", "name") | ("resume_versions", "label")
+                        if !crate::validation::label(t, 128) || t.trim() != t =>
+                    {
+                        return Err(INVALID)
+                    }
                     ("custom_statuses", "name")
                         if !crate::validation::label(t, 128)
                             || t.trim() != t

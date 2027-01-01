@@ -57,6 +57,8 @@ pub struct Group {
 #[derive(Serialize, Default)]
 pub struct Report {
     counts: [u32; 5],
+    // Latest 24 non-empty months suffice for any shared 24-calendar-month window.
+    trend: Vec<(String, u32, u32)>,
     overlap: [u32; 4],
     source_total: u32,
     resume_total: u32,
@@ -167,6 +169,7 @@ fn progress(db: &Connection, f: &Filter, today: &str) -> rusqlite::Result<Progre
     })
 }
 
+#[cfg(test)]
 pub(super) fn calculate(db: &Connection, f: &Filter) -> rusqlite::Result<Report> {
     calculate_at(db, f, &as_of(db, None)?)
 }
@@ -176,7 +179,10 @@ fn calculate_at(db: &Connection, f: &Filter, today: &str) -> rusqlite::Result<Re
       count(*) FILTER(WHERE invitation_id<last_interview_id),count(*) FILTER(WHERE interview_id<offer_id),
       count(*) FILTER(WHERE NOT archived AND status NOT IN ('closed','rejected','withdrawn','declined','accepted','silent')),
       count(*) FILTER(WHERE status='rejected'),count(*) FILTER(WHERE status IN ('withdrawn','declined')),
-      count(*) FILTER(WHERE status='silent'),count(DISTINCT source),count(DISTINCT resume),{},{},count(*) FILTER(WHERE submitted_invited)
+      count(*) FILTER(WHERE status='silent'),count(DISTINCT source),count(DISTINCT resume),{},{},count(*) FILTER(WHERE submitted_invited),
+      (SELECT json_group_array(json_array(month,n,o)) FROM (SELECT * FROM (
+         SELECT substr(applied,1,7) month,count(*) n,count(*) FILTER(WHERE offered) o
+         FROM selected GROUP BY month ORDER BY month DESC LIMIT 24) ORDER BY month))
       FROM selected",Dimension::Source.initial_page(),Dimension::Resume.initial_page());
     db.query_row(&sql, f.args(), |row| {
         let groups = |col| {
@@ -192,6 +198,8 @@ fn calculate_at(db: &Connection, f: &Filter, today: &str) -> rusqlite::Result<Re
         ];
         Ok(Report {
             counts,
+            trend: serde_json::from_str(&row.get::<_, String>(16)?)
+                .map_err(|_| rusqlite::Error::InvalidQuery)?,
             overlap: [row.get(15)?, row.get(5)?, row.get(6)?, counts[4]],
             open: row.get(7)?,
             rejected: row.get(8)?,
@@ -234,11 +242,15 @@ fn groups(
 #[tauri::command]
 pub async fn funnel_groups(
     db: State<'_, Database>,
+    scope: Option<crate::resumes::Scope>,
     filter: Filter,
     dimension: Dimension,
     offset: u32,
 ) -> Result<Vec<Group>, String> {
-    crate::db_tasks::run_db(db, move |conn| groups(conn, &filter, dimension, offset)).await
+    crate::resumes::read(db, scope, move |conn| {
+        groups(conn, &filter, dimension, offset)
+    })
+    .await
 }
 
 #[derive(Serialize)]
@@ -256,9 +268,16 @@ pub struct Member {
 }
 
 fn members(db: &Connection, f: &Filter, step: usize, offset: u32) -> rusqlite::Result<Vec<Member>> {
-    let condition = ["1", "invited", "interviewed", "offered", "accepted"]
-        .get(step)
-        .ok_or(rusqlite::Error::InvalidQuery)?;
+    let condition = [
+        "1",
+        "invited",
+        "interviewed",
+        "offered",
+        "accepted",
+        "status='silent'",
+    ]
+    .get(step)
+    .ok_or(rusqlite::Error::InvalidQuery)?;
     let mut stmt = db.prepare(&format!(
         "{COHORT} SELECT id,company,position,applied FROM selected
         WHERE {condition} ORDER BY applied DESC,id DESC LIMIT 50 OFFSET ?5"
@@ -278,8 +297,16 @@ fn members(db: &Connection, f: &Filter, step: usize, offset: u32) -> rusqlite::R
 }
 
 #[tauri::command]
-pub async fn funnel(db: State<'_, Database>, filter: Filter) -> Result<Report, String> {
-    crate::db_tasks::run_db(db, move |conn| calculate(conn, &filter)).await
+pub async fn funnel(
+    db: State<'_, Database>,
+    scope: Option<crate::resumes::Scope>,
+    as_of: Option<String>,
+    filter: Filter,
+) -> Result<Report, String> {
+    crate::resumes::read(db, scope, move |conn| {
+        calculate_at(conn, &filter, &self::as_of(conn, as_of.as_deref())?)
+    })
+    .await
 }
 
 fn progress_members(
@@ -341,13 +368,14 @@ fn progress_members(
 #[tauri::command]
 pub async fn funnel_members(
     db: State<'_, Database>,
+    scope: Option<crate::resumes::Scope>,
     filter: Filter,
     step: usize,
     offset: u32,
     bucket: Option<String>,
     as_of: Option<String>,
 ) -> Result<Vec<Member>, String> {
-    crate::db_tasks::run_db(db, move |conn| match bucket {
+    crate::resumes::read(db, scope, move |conn| match bucket {
         Some(bucket) => progress_members(
             conn,
             &filter,
@@ -595,4 +623,92 @@ fn current_phase_members_page_stably_for_large_cohorts() {
     let c = progress_members(&db, &f, 0, "stale", "2026-03-15", 100).unwrap();
     assert_eq!((a.len(), b.len(), c.len()), (50, 50, 27));
     assert_eq!((a[49].id, b[0].id, b[49].id, c[0].id), (78, 77, 28, 27));
+}
+
+#[test]
+fn profile_version_cohorts_match_totals_trends_members_and_explicit_no_response() {
+    use crate::resumes::{scoped, Scope::*};
+    let mut db = Connection::open_in_memory().unwrap();
+    crate::migrate(&mut db).unwrap();
+    db.execute_batch("INSERT INTO resume_profiles(id,name) VALUES(1,'Engineer'),(2,'Design');
+       INSERT INTO resume_versions(id,profile_id,label) VALUES(11,1,'v1'),(12,1,'v2'),(21,2,'v1'),(22,2,'v2');
+       INSERT INTO applications(id,company,position,status,resume,resume_version_id,source,applied_on,archived) VALUES
+         (1,'A','Other','offer','same text',11,'Board','2026-01-15',1),
+         (2,'A','Other','silent','same text',11,'Board','2026-03-20',0),
+         (3,'B','Other','invited','same text',12,'Board','2026-03-18',0),
+         (4,'B','Other','offer','same text',21,'Board','2026-02-12',0),
+         (5,'C','Other','applied','same text',NULL,'Board','2026-03-03',0),
+         (6,'D','Other','accepted','same text',11,'Other','2026-03-03',0),
+         (7,'E','Other','saved','same text',12,'Board','',0);
+       INSERT INTO events(application_id,status,created_at) VALUES
+         (1,'offer',unixepoch('2026-01-18')), (1,'offer',unixepoch('2026-01-19')),
+         (2,'silent',unixepoch('2026-03-21')), (3,'invited',unixepoch('2026-03-19')),
+         (4,'offer',unixepoch('2026-02-15')), (6,'accepted',unixepoch('2026-03-09'));").unwrap();
+    let f = Filter {
+        source: Some("Board".into()),
+        from: "2026-01-10".into(),
+        until: "2026-03-23".into(),
+        attention_days: Some(30),
+        ..Default::default()
+    };
+    let day = "2026-03-31";
+    for (s, ids, offers, silent) in [
+        (All, vec![1, 2, 3, 4, 5], vec![1, 4], vec![2]),
+        (Unassigned, vec![5], vec![], vec![]),
+        (Profile { id: 1 }, vec![1, 2, 3], vec![1], vec![2]),
+        (Profile { id: 2 }, vec![4], vec![4], vec![]),
+        (Version { id: 11 }, vec![1, 2], vec![1], vec![2]),
+        (Version { id: 12 }, vec![3], vec![], vec![]),
+        (Version { id: 21 }, vec![4], vec![4], vec![]),
+        (Version { id: 22 }, vec![], vec![], vec![]),
+        (Version { id: 99 }, vec![], vec![], vec![]),
+    ] {
+        scoped(&mut db, Some(s), |c| {
+            let r = calculate_at(c, &f, day)?;
+            assert_eq!(
+                (
+                    r.counts[0] as usize,
+                    r.counts[3] as usize,
+                    r.silent as usize
+                ),
+                (ids.len(), offers.len(), silent.len())
+            );
+            assert_eq!(r.trend.iter().map(|m| m.1).sum::<u32>(), r.counts[0]);
+            assert_eq!(r.trend.iter().map(|m| m.2).sum::<u32>(), r.counts[3]);
+            assert_eq!(
+                r.progress.rows.iter().map(|r| r.count).sum::<u32>(),
+                r.counts[0]
+            );
+            for (step, subset) in [(0, &ids), (3, &offers), (5, &silent)] {
+                let mut actual = members(c, &f, step, 0)?
+                    .into_iter()
+                    .map(|r| r.id)
+                    .collect::<Vec<_>>();
+                actual.sort();
+                assert_eq!(&actual, subset);
+            }
+            let reference = crate::analytics::reports::report(
+                c,
+                &serde_json::from_value(
+                    serde_json::json!({"source":"Board","from":"2026-01-10","until":"2026-03-23"}),
+                )
+                .unwrap(),
+            )?;
+            assert_eq!(reference["milestones"], serde_json::json!(r.counts));
+            assert_eq!(reference["trend"], serde_json::json!(r.trend));
+            Ok(())
+        })
+        .unwrap();
+    }
+    let march = Filter {
+        from: "2026-03-01".into(),
+        ..f
+    };
+    scoped(&mut db, Some(Version { id: 11 }), |c| {
+        let report = calculate_at(c, &march, day)?;
+        assert_eq!(report.trend, [("2026-03".to_owned(), 1, 0)]);
+        assert_eq!(progress_members(c, &march, 0, "silent", day, 0)?[0].id, 2);
+        Ok(())
+    })
+    .unwrap();
 }

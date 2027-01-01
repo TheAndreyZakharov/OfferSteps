@@ -52,8 +52,11 @@ pub(super) fn calculate(conn: &Connection) -> rusqlite::Result<Metrics> {
 }
 
 #[tauri::command]
-pub async fn metrics(db: State<'_, Database>) -> Result<Metrics, String> {
-    crate::db_tasks::run_db(db, |conn| calculate(conn)).await
+pub async fn metrics(
+    db: State<'_, Database>,
+    scope: Option<crate::resumes::Scope>,
+) -> Result<Metrics, String> {
+    crate::resumes::read(db, scope, calculate).await
 }
 
 #[test]

@@ -353,3 +353,25 @@ fn restores_v4_without_mutating_original_snapshot() {
     assert_eq!(fs::read(&path).unwrap(), original);
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn snapshot_restores_local_pdf_and_stable_assignment_together() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = Connection::open_in_memory().unwrap();
+    crate::migrate(&mut db).unwrap();
+    let pdf = crate::resumes::sample_pdf("Engineering", "v1");
+    db.execute_batch("INSERT INTO resume_profiles(id,name) VALUES(4,'Engineering');
+        INSERT INTO resume_versions(id,profile_id,label) VALUES(41,4,'v1');
+        INSERT INTO applications(company,position,resume,resume_version_id) VALUES('Example','Role','Legacy',41);").unwrap();
+    db.execute("UPDATE resume_versions SET pdf=?", [&pdf])
+        .unwrap();
+    create(&db, dir.path()).unwrap();
+    let at = list(dir.path()).unwrap()[0].timestamp;
+    db.execute_batch(
+        "DELETE FROM applications; DELETE FROM resume_versions; DELETE FROM resume_profiles;",
+    )
+    .unwrap();
+    restore(&mut db, dir.path(), at).unwrap();
+    let (id,bytes):(i64,Vec<u8>)=db.query_row("SELECT a.resume_version_id,v.pdf FROM applications a JOIN resume_versions v ON a.resume_version_id=v.id WHERE resume='Legacy'",[],|r|Ok((r.get(0)?,r.get(1)?))).unwrap();
+    assert_eq!((id, bytes), (41, pdf));
+}

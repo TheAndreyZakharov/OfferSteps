@@ -1,4 +1,4 @@
-use crate::{db_tasks::run_db, Database};
+use crate::Database;
 use rusqlite::{params, Connection};
 use serde::Serialize;
 use tauri::State;
@@ -64,11 +64,12 @@ fn history(conn: &Connection, query: &str, offset: u32) -> rusqlite::Result<Vec<
 
 #[tauri::command]
 pub async fn timeline(
+    scope: Option<crate::resumes::Scope>,
     db: State<'_, Database>,
     query: String,
     offset: u32,
 ) -> Result<Vec<Activity>, String> {
-    run_db(db, move |conn| history(conn, &query, offset)).await
+    crate::resumes::read(db, scope, move |conn| history(conn, &query, offset)).await
 }
 
 #[test]

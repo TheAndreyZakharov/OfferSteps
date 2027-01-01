@@ -59,6 +59,8 @@ pub struct Counts {
     applications: usize,
     related: usize,
     skipped: usize,
+    pdfs_included: usize,
+    pdfs_omitted: usize,
 }
 #[derive(Serialize)]
 pub struct Preview {
@@ -158,11 +160,23 @@ fn read_file(path: &Path) -> R<(Format, Import)> {
 }
 fn capture(db: &Connection) -> R<(archive::Archive, Counts)> {
     let read = db.unchecked_transaction().map_err(|_| DB)?;
-    let result = archive::Archive::from_db(&read)?;
+    let result = archive::Archive::from_db(&read, false)?;
     read.commit().map_err(|_| DB)?;
     Ok(result)
 }
+#[cfg(test)]
 fn encode(db: &Connection, format: Format, scope: Scope) -> R<(Vec<u8>, Counts)> {
+    encode_with_options(db, format, scope, false)
+}
+fn encode_with_options(
+    db: &Connection,
+    format: Format,
+    scope: Scope,
+    include_pdfs: bool,
+) -> R<(Vec<u8>, Counts)> {
+    if include_pdfs && format != Format::Json {
+        return Err("scope");
+    }
     if format == Format::Workbook {
         if scope != Scope::All {
             return Err("scope");
@@ -174,7 +188,7 @@ fn encode(db: &Connection, format: Format, scope: Scope) -> R<(Vec<u8>, Counts)>
     let result = match format {
         Format::Json if scope != Scope::All => Err("scope"),
         Format::Json => {
-            let (archive, counts) = archive::Archive::from_db(&read)?;
+            let (archive, counts) = archive::Archive::from_db(&read, include_pdfs)?;
             let mut bytes = Vec::new();
             serde_json::to_writer(Bounded(&mut bytes), &archive).map_err(|_| LIMIT)?;
             Ok((bytes, counts))
@@ -259,7 +273,15 @@ pub async fn export_data(
     window: WebviewWindow,
     format: Format,
     scope: Scope,
+    resume_scope: Option<crate::resumes::Scope>,
+    include_pdfs: Option<bool>,
 ) -> Result<Option<Counts>, String> {
+    let include_pdfs = include_pdfs.unwrap_or(false);
+    let filtered = !matches!(resume_scope, None | Some(crate::resumes::Scope::All));
+    let full = matches!(format, Format::Json | Format::Workbook);
+    if (include_pdfs && format != Format::Json) || (full && (filtered || scope != Scope::All)) {
+        return Err("scope".into());
+    }
     let Some(path) = choose(window, Some(format)).await? else {
         return Ok(None);
     };
@@ -277,8 +299,15 @@ pub async fn export_data(
             };
             (workbook::export(&archive, &counts)?, counts)
         } else {
-            let db = state.lock().map_err(|_| DB)?;
-            encode(&db, format, scope)?
+            let mut db = state.lock().map_err(|_| DB)?;
+            if filtered {
+                crate::resumes::scoped(&mut db, resume_scope, |read| {
+                    Ok(sheets::export(read, format, scope))
+                })
+                .map_err(|_| DB)??
+            } else {
+                encode_with_options(&db, format, scope, include_pdfs)?
+            }
         };
         save_file(&path, format, &bytes)?;
         Ok(Some(counts))

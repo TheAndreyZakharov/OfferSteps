@@ -2394,8 +2394,10 @@ dependencies = [
 name = "offersteps"
 version = "0.1.0"
 dependencies = [
+ "base64 0.21.7",
  "calamine",
  "csv",
+ "libc",
  "rfd",
  "rusqlite",
  "rust_xlsxwriter",

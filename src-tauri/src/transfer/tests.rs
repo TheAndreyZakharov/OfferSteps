@@ -305,7 +305,9 @@ fn complete_workbook_includes_all_business_entities_and_ordered_stage_history() 
             "Stages",
             "Offers",
             "Reminders",
-            "Statuses"
+            "Statuses",
+            "Resume profiles",
+            "Resume versions"
         ]
     );
     for name in book.sheet_names() {
@@ -403,7 +405,7 @@ fn complete_workbook_is_useful_empty_and_refuses_nonrepresentable_text() {
     let (bytes, counts) = encode(&source, Format::Workbook, Scope::All).unwrap();
     assert_eq!(counts.applications, 0);
     let mut sheet = Xlsx::new(Cursor::new(bytes)).unwrap();
-    assert_eq!(sheet.sheet_names().len(), 9);
+    assert_eq!(sheet.sheet_names().len(), 11);
     assert_eq!(sheet.worksheet_range("Stages").unwrap().height(), 1);
     source
         .execute(
@@ -430,5 +432,330 @@ fn write_synthetic_exchange_fixtures() {
     ] {
         let (bytes, _) = encode(&source, fmt, Scope::All).unwrap();
         save_file(&dir.join(name), fmt, &bytes).unwrap();
+    }
+}
+
+fn synthetic_pdf(padding: usize) -> Vec<u8> {
+    let mut pdf =
+        b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%SYNTHETIC-PRIVATE-CONTENTS ".to_vec();
+    pdf.resize(pdf.len() + padding, b'x');
+    pdf.push(b'\n');
+    let offset = pdf.len();
+    pdf.extend_from_slice(format!("xref\n0 2\n0000000000 65535 f \n0000000009 00000 n \ntrailer\n<< /Size 2 /Root 1 0 R >>\nstartxref\n{offset}\n%%EOF\n").as_bytes());
+    crate::resumes::validate_pdf(&pdf).unwrap();
+    pdf
+}
+fn seeded_resumes(db: &Connection, pdf: &[u8]) {
+    seed(db);
+    db.execute_batch(
+        "INSERT INTO resume_profiles VALUES(50,'=Engineer',0),(90,'Unattached',1);
+    INSERT INTO resume_versions VALUES(17,50,'@v1',0,NULL),(19,50,'Old',1,NULL);
+    UPDATE applications SET resume='Legacy text',resume_version_id=17 WHERE id=8;",
+    )
+    .unwrap();
+    db.execute("UPDATE resume_versions SET pdf=? WHERE id=17", [pdf])
+        .unwrap();
+}
+#[test]
+fn json_preserves_archived_roles_links_and_only_explicitly_selected_pdfs() {
+    let source = db();
+    let pdf = synthetic_pdf(34);
+    seeded_resumes(&source, &pdf);
+    for include in [false, true] {
+        let (bytes, c) = encode_with_options(&source, Format::Json, Scope::All, include).unwrap();
+        assert_eq!(
+            (c.pdfs_included, c.pdfs_omitted),
+            if include { (1, 0) } else { (0, 1) }
+        );
+        let val: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(
+            val["pdfs"]["mode"],
+            if include { "included" } else { "omitted" }
+        );
+        if !include {
+            assert_eq!(val["pdfs"].as_object().unwrap().len(), 1);
+        }
+        assert_eq!(val["tables"].as_object().unwrap().len(), 9);
+        let a = Import::Full(serde_json::from_slice(&bytes).unwrap());
+        let mut dest = db();
+        assert_eq!(a.perform(&mut dest, false).unwrap(), c);
+        assert_eq!(
+            dest.query_row("SELECT count(*) FROM resume_versions", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+        assert_eq!(a.perform(&mut dest, true).unwrap(), c);
+        let saved:(i64,String,String,i64,i64,Option<Vec<u8>>)=dest.query_row("SELECT v.id,p.name,a.resume,p.id,a.resume_version_id,v.pdf FROM applications a JOIN resume_versions v ON a.resume_version_id=v.id JOIN resume_profiles p ON v.profile_id=p.id WHERE a.id=8",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?))).unwrap();
+        assert_eq!(
+            saved,
+            (
+                17,
+                "=Engineer".into(),
+                "Legacy text".into(),
+                50,
+                17,
+                include.then(|| pdf.clone())
+            )
+        );
+        assert_eq!(
+            dest.query_row(
+                "SELECT count(*) FROM resume_profiles WHERE archived",
+                [],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+            1
+        );
+        if include {
+            assert_eq!(
+                encode_with_options(&dest, Format::Json, Scope::All, true)
+                    .unwrap()
+                    .0,
+                bytes
+            );
+        }
+    }
+    for fmt in [Format::Csv, Format::Xlsx, Format::Workbook] {
+        assert_eq!(
+            encode_with_options(&source, fmt, Scope::All, true).err(),
+            Some("scope")
+        );
+    }
+}
+#[test]
+fn json_accepts_genuine_v11_and_refuses_incompatible_partial_layouts() {
+    let legacy = Connection::open_in_memory().unwrap();
+    for sql in &crate::MIGRATIONS[..11] {
+        legacy.execute_batch(sql).unwrap();
+    }
+    seed(&legacy);
+    legacy
+        .execute(
+            "UPDATE applications SET resume='v1 free text' WHERE id=8",
+            [],
+        )
+        .unwrap();
+    let bytes = encode(&legacy, Format::Json, Scope::All).unwrap().0;
+    let mut val: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        (
+            val["schema"].as_u64(),
+            val["version"].as_u64(),
+            val.get("pdfs")
+        ),
+        (Some(11), Some(1), None)
+    );
+    let a = Import::Full(serde_json::from_slice(&bytes).unwrap());
+    let mut dest = db();
+    dest.execute(
+        "INSERT INTO resume_profiles VALUES(2,'Existing role',0)",
+        [],
+    )
+    .unwrap();
+    assert_eq!(a.perform(&mut dest, true), Err("occupied"));
+    dest.execute("DELETE FROM resume_profiles", []).unwrap();
+    a.perform(&mut dest, true).unwrap();
+    assert_eq!(
+        dest.query_row(
+            "SELECT resume,resume_version_id FROM applications WHERE id=8",
+            [],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<i64>>(1)?))
+        )
+        .unwrap(),
+        ("v1 free text".into(), None)
+    );
+    val["schema"] = 13.into();
+    let mut dest = db();
+    assert_eq!(
+        Import::Full(serde_json::from_value(val).unwrap()).perform(&mut dest, true),
+        Err("version")
+    );
+    let mut val: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    val["tables"]["resume_profiles"] = serde_json::json!({"columns":[],"rows":[]});
+    assert_eq!(
+        Import::Full(serde_json::from_value(val).unwrap()).perform(&mut dest, true),
+        Err(INVALID)
+    );
+}
+#[test]
+fn invalid_pdfs_sizes_and_resume_links_roll_back_every_table() {
+    let source = db();
+    seeded_resumes(&source, &synthetic_pdf(12));
+    let original: serde_json::Value = serde_json::from_slice(
+        &encode_with_options(&source, Format::Json, Scope::All, true)
+            .unwrap()
+            .0,
+    )
+    .unwrap();
+    let mut contradictory = original.clone();
+    contradictory["pdfs"]["mode"] = "omitted".into();
+    assert!(serde_json::from_value::<archive::Archive>(contradictory).is_err());
+    for case in 0..9 {
+        let mut val = original.clone();
+        let data = val["pdfs"]["attachments"][0].clone();
+        match case {
+            0 => {
+                val["pdfs"]["attachments"][0]["base64"] =
+                    "!".repeat(data["base64"].as_str().unwrap().len()).into()
+            }
+            1 => {
+                val["pdfs"]["attachments"][0]["base64"] =
+                    "A".repeat(data["base64"].as_str().unwrap().len()).into()
+            }
+            2 => val["pdfs"]["attachments"][0]["version_id"] = 42.into(),
+            3 => {
+                val["pdfs"]["attachments"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(data);
+            }
+            4 => val["pdfs"]["attachments"] = serde_json::json!([]),
+            5 => {
+                val["tables"]["resume_versions"]["rows"][0][4] =
+                    (crate::resumes::MAX_PDF + 1).into()
+            }
+            6 => val["tables"]["resume_versions"]["rows"][0][1] = 999.into(),
+            7 => {
+                let i = val["tables"]["applications"]["columns"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .position(|v| v == "resume_version_id")
+                    .unwrap();
+                val["tables"]["applications"]["rows"][0][i] = 999.into();
+            }
+            _ => val["tables"]["resume_profiles"]["rows"][0][1] = "bad\nrole".into(),
+        }
+        let mut dest = db();
+        let a = Import::Full(serde_json::from_value(val).unwrap());
+        assert_eq!(
+            a.perform(&mut dest, true),
+            Err(if case == 5 { LIMIT } else { INVALID }),
+            "case {case}"
+        );
+        assert_eq!(
+            dest.query_row("SELECT count(*) FROM resume_profiles", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+        assert_eq!(count(&dest), 0);
+        assert!(dest
+            .db_config(rusqlite::config::DbConfig::SQLITE_DBCONFIG_ENABLE_TRIGGER)
+            .unwrap());
+    }
+    let invalid = b"not a PDF";
+    source
+        .execute(
+            "UPDATE resume_versions SET pdf=? WHERE id=17",
+            [invalid.as_slice()],
+        )
+        .unwrap();
+    assert_eq!(
+        encode_with_options(&source, Format::Json, Scope::All, true).err(),
+        Some(INVALID)
+    );
+    assert!(encode(&source, Format::Json, Scope::All).is_ok());
+}
+#[test]
+fn oversized_embedded_pdfs_fail_whole_json_instead_of_dropping_files() {
+    let source = db();
+    let pdf = synthetic_pdf(12 * 1024 * 1024);
+    seeded_resumes(&source, &pdf);
+    source
+        .execute(
+            "UPDATE resume_versions SET pdf=? WHERE id=19",
+            [pdf.as_slice()],
+        )
+        .unwrap();
+    assert_eq!(
+        encode_with_options(&source, Format::Json, Scope::All, true).err(),
+        Some(LIMIT)
+    );
+    assert_eq!(
+        encode(&source, Format::Json, Scope::All)
+            .unwrap()
+            .1
+            .pdfs_omitted,
+        2
+    );
+}
+#[test]
+fn scoped_spreadsheets_have_portable_literal_labels_and_never_pdf_contents() {
+    use calamine::{Data, Reader, Xlsx};
+    use std::io::Cursor;
+    let mut source = db();
+    let pdf = synthetic_pdf(9);
+    seeded_resumes(&source, &pdf);
+    let (book, _) = encode(&source, Format::Workbook, Scope::All).unwrap();
+    let mut book = Xlsx::new(Cursor::new(&book)).unwrap();
+    let apps = book.worksheet_range("Applications").unwrap();
+    let header = apps.rows().next().unwrap();
+    for (k, val) in [
+        ("resume_profile_id", Data::Float(50.)),
+        ("resume_version_id", Data::Float(17.)),
+        ("resume_profile", Data::String("=Engineer".into())),
+        ("resume_version", Data::String("@v1".into())),
+    ] {
+        let i = header
+            .iter()
+            .position(|v| v == &Data::String(k.into()))
+            .unwrap();
+        assert_eq!(apps[(1, i)], val);
+    }
+    let versions = book.worksheet_range("Resume versions").unwrap();
+    assert_eq!(versions[(1, 4)], Data::Float(pdf.len() as f64));
+    for sheet in book.sheet_names() {
+        assert!(book.worksheet_formula(&sheet).unwrap().is_empty());
+        assert!(!book
+            .worksheet_range(&sheet)
+            .unwrap()
+            .cells()
+            .any(|(_, _, v)| v.to_string().contains("SYNTHETIC-PRIVATE-CONTENTS")));
+    }
+    for fmt in [Format::Csv, Format::Xlsx] {
+        for (scope, n) in [
+            (crate::resumes::Scope::Profile { id: 50 }, 1),
+            (crate::resumes::Scope::Version { id: 19 }, 0),
+            (crate::resumes::Scope::Unassigned, 1),
+        ] {
+            let (_, c) = crate::resumes::scoped(&mut source, Some(scope), |d| {
+                Ok(sheets::export(d, fmt, Scope::All))
+            })
+            .unwrap()
+            .unwrap();
+            assert_eq!(c.applications, n);
+        }
+        let (bytes, _) = crate::resumes::scoped(
+            &mut source,
+            Some(crate::resumes::Scope::Version { id: 17 }),
+            |d| Ok(sheets::export(d, fmt, Scope::Active)),
+        )
+        .unwrap()
+        .unwrap();
+        if fmt == Format::Csv {
+            let s = std::str::from_utf8(&bytes).unwrap();
+            assert!(
+                s.contains("'=Engineer")
+                    && s.contains("'@v1")
+                    && !s.contains("SYNTHETIC-PRIVATE-CONTENTS")
+            );
+        }
+        let cards = Import::Cards(sheets::read(&bytes, fmt).unwrap());
+        let mut dest = db();
+        assert_eq!(cards.perform(&mut dest, true), Err("resume_link"));
+        assert_eq!(count(&dest), 0);
+        dest.execute_batch("INSERT INTO resume_profiles VALUES(321,'=Engineer',0);INSERT INTO resume_versions VALUES(654,321,'@v1',1,NULL);").unwrap();
+        assert_eq!(cards.perform(&mut dest, true), Err("resume_link"));
+        dest.execute("UPDATE resume_versions SET archived=0", [])
+            .unwrap();
+        cards.perform(&mut dest, true).unwrap();
+        assert_eq!(
+            dest.query_row("SELECT resume_version_id FROM applications", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            654
+        );
     }
 }

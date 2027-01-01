@@ -26,6 +26,12 @@ struct Details {
     source: String,
     applied_on: String,
     resume: String,
+    #[serde(
+        default,
+        deserialize_with = "crate::resumes::assignment",
+        skip_serializing_if = "Option::is_none"
+    )]
+    resume_version_id: Option<Option<i64>>,
     salary_min: Option<i64>,
     salary_max: Option<i64>,
     expected: Option<i64>,
@@ -74,6 +80,7 @@ struct SummaryDetails {
     location: String,
     source: String,
     resume: String,
+    resume_version_id: Option<i64>,
     rating: Option<i64>,
     recruiter: String,
     applied_on: String,
@@ -90,6 +97,7 @@ fn summary(r: &rusqlite::Row<'_>) -> rusqlite::Result<Summary> {
             location: r.get(5)?,
             source: r.get(6)?,
             resume: r.get(7)?,
+            resume_version_id: r.get(14)?,
             rating: r.get(8)?,
             recruiter: r.get(9)?,
             applied_on: r.get(10)?,
@@ -139,8 +147,12 @@ fn page(conn: &Connection, filter: Filter) -> rusqlite::Result<Page> {
 }
 
 #[tauri::command]
-pub async fn list(db: State<'_, Database>, filter: Filter) -> Result<Page, String> {
-    run_db(db, move |conn| page(conn, filter)).await
+pub async fn list(
+    scope: Option<crate::resumes::Scope>,
+    db: State<'_, Database>,
+    filter: Filter,
+) -> Result<Page, String> {
+    crate::resumes::read(db, scope, move |conn| page(conn, filter)).await
 }
 
 #[test]
@@ -250,6 +262,9 @@ pub(crate) fn write_row(
         )?;
         (tx.last_insert_rowid(), true, false)
     };
+    if let Some(version) = item.details.resume_version_id {
+        crate::resumes::assign(tx, id, version)?;
+    }
     let d = item.details;
     tx.execute("UPDATE applications SET grade=?,url=?,description=?,source=?,applied_on=?,resume=?,salary_min=?,salary_max=?,expected=?,currency=?,work_mode=?,location=?,recruiter=?,last_contact=?,rating=?,company_rating=?,outcome=?,reason=?,archived=?,tags=? WHERE id=?",
         params![d.grade,d.url,d.description,d.source,d.applied_on,d.resume,d.salary_min,d.salary_max,d.expected,d.currency,d.work_mode,d.location,d.recruiter,d.last_contact,d.rating,d.company_rating,d.outcome,d.reason,item.archived,canonical_tags,id])?;
@@ -480,7 +495,7 @@ fn editor_payload_is_atomic_with_stage_versions() {
     assert_eq!(row, ("saved".into(), 150, "Sample question".into(), 1));
 }
 
-const SELECT_APPLICATION:&str="SELECT id,company,position,status,notes,grade,url,description,source,applied_on,resume,salary_min,salary_max,expected,currency,work_mode,location,recruiter,last_contact,rating,company_rating,outcome,reason,archived,tags";
+const SELECT_APPLICATION:&str="SELECT id,company,position,status,notes,grade,url,description,source,applied_on,resume,salary_min,salary_max,expected,currency,work_mode,location,recruiter,last_contact,rating,company_rating,outcome,reason,archived,tags,resume_version_id";
 
 fn read_application(r: &rusqlite::Row<'_>) -> rusqlite::Result<Application> {
     Ok(Application {
@@ -498,6 +513,7 @@ fn read_application(r: &rusqlite::Row<'_>) -> rusqlite::Result<Application> {
             source: r.get(8)?,
             applied_on: r.get(9)?,
             resume: r.get(10)?,
+            resume_version_id: Some(r.get(25)?),
             salary_min: r.get(11)?,
             salary_max: r.get(12)?,
             expected: r.get(13)?,
@@ -774,14 +790,14 @@ fn summary_query(
     offset: &str,
 ) -> String {
     format!("WITH visible AS MATERIALIZED (
-        SELECT id,company,position,status,grade,location,source,resume,rating,recruiter,
+        SELECT id,company,position,status,grade,location,source,resume,resume_version_id,rating,recruiter,
             coalesce(nullif(applied_on,''),submitted_on,'') AS display_date
         FROM applications WHERE {predicate} ORDER BY {order} LIMIT {limit} OFFSET {offset}
     )
     SELECT a.id,a.company,a.position,a.status,a.grade,a.location,a.source,a.resume,a.rating,a.recruiter,a.display_date,
         (SELECT count(*) FROM json_each(v.snapshot) WHERE value->>'state'='passed'),
         coalesce(json_array_length(v.snapshot),0),
-        (SELECT value->>'name' FROM json_each(v.snapshot) WHERE value->>'state' IN ('scheduled','pending') ORDER BY key LIMIT 1)
+        (SELECT value->>'name' FROM json_each(v.snapshot) WHERE value->>'state' IN ('scheduled','pending') ORDER BY key LIMIT 1), a.resume_version_id
     FROM visible a LEFT JOIN stage_versions v ON v.id=(
        SELECT id FROM stage_versions WHERE application_id=a.id ORDER BY id DESC LIMIT 1
     ) ORDER BY {page_order}")
@@ -817,10 +833,11 @@ fn lane_page(conn: &Connection, lane: &Lane) -> rusqlite::Result<Page> {
 
 #[tauri::command]
 pub async fn board(
+    scope: Option<crate::resumes::Scope>,
     db: State<'_, Database>,
     limits: Vec<Lane>,
 ) -> Result<std::collections::HashMap<String, Page>, String> {
-    run_db(db, move |conn| {
+    crate::resumes::read(db, scope, move |conn| {
         if limits.len() > 32 {
             return Err(rusqlite::Error::InvalidQuery);
         }
@@ -861,4 +878,72 @@ fn board_counts_multiple_statuses_before_applying_lane_limit() {
     assert_eq!(result.items[0].company, "B");
     patch(&mut db, &[2], Change::Status("invited".into())).unwrap();
     assert_eq!(lane_page(&db, &lane).unwrap().total, 1);
+}
+
+#[test]
+fn legacy_editor_omission_keeps_version_null_clears_and_stale_saves_roll_back() {
+    let mut db = Connection::open_in_memory().unwrap();
+    crate::migrate(&mut db).unwrap();
+    db.execute_batch(
+        "INSERT INTO resume_profiles(name) VALUES('Engineering');
+        INSERT INTO resume_versions(profile_id,label) VALUES(1,'v1');",
+    )
+    .unwrap();
+    let save =
+        |db: &mut Connection, id, details: serde_json::Value, status: &str| {
+            write(db,serde_json::from_value(serde_json::json!({
+        "id":id,"company":"A","position":"Role","notes":"","status":status,"details":details
+    })).unwrap(),None)
+        };
+    let id = save(
+        &mut db,
+        Option::<i64>::None,
+        serde_json::json!({"resume":"legacy","resume_version_id":1}),
+        "saved",
+    )
+    .unwrap();
+    let current = |db: &Connection| {
+        db.query_row(
+            "SELECT status,resume_version_id FROM applications WHERE id=?",
+            [id],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<i64>>(1)?)),
+        )
+        .unwrap()
+    };
+    save(
+        &mut db,
+        Some(id),
+        serde_json::json!({"resume":"legacy"}),
+        "review",
+    )
+    .unwrap();
+    assert_eq!(current(&db), ("review".into(), Some(1)));
+    assert!(save(
+        &mut db,
+        Some(id),
+        serde_json::json!({"resume_version_id":2}),
+        "offer"
+    )
+    .is_err());
+    assert_eq!(current(&db), ("review".into(), Some(1)));
+    let list = page(
+        &db,
+        Filter {
+            archived: false,
+            offset: 0,
+            query: "".into(),
+            status: "".into(),
+            sort: "".into(),
+        },
+    )
+    .unwrap();
+    assert_eq!(list.items[0].details.resume_version_id, Some(1));
+    save(
+        &mut db,
+        Some(id),
+        serde_json::json!({"resume_version_id":null}),
+        "review",
+    )
+    .unwrap();
+    assert_eq!(current(&db), ("review".into(), None));
 }

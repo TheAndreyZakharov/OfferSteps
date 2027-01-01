@@ -80,11 +80,12 @@ fn save(db: &Connection, id: i64, terms: Terms) -> rusqlite::Result<()> {
 
 #[tauri::command]
 pub async fn offers(
+    scope: Option<crate::resumes::Scope>,
     db: State<'_, Database>,
     offset: u32,
     include_archive: bool,
 ) -> Result<Vec<Offer>, String> {
-    run_db(db, move |conn| get(conn, offset, include_archive)).await
+    crate::resumes::read(db, scope, move |conn| get(conn, offset, include_archive)).await
 }
 
 #[tauri::command]
