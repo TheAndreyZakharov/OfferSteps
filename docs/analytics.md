@@ -37,6 +37,24 @@ recorded timestamps are converted once using the local zone at migration.
 Changing time zone afterwards leaves the recorded day unchanged. Clearing
 a manually entered date falls back to the original submission day.
 
+## Compare résumé versions
+
+To compare two versions of the same résumé, set **This page** to the first
+version in Analytics. Open **Compare résumés** and add the second version.
+You can add two comparison series beside the primary one without changing
+the global profile or other pages. All series use the same submission dates,
+source and free-text résumé filter. The role/version selection uses the
+application’s explicit assignment, not a guess from its text label.
+
+Switch between funnel milestones and offers by submission month, in counts
+or as a share of each cohort’s own submissions. A missing monthly denominator
+leaves a gap; it does not mean a zero offer rate. The table retains exact
+counts and denominators when a series is hidden on the chart. Select a
+nonzero count or chart point to see the underlying applications. An entire
+role includes its versions, so those series must not be added together.
+Small samples are flagged; a higher observed rate is not evidence that
+changing the résumé caused more offers.
+
 ## Application insights
 
 The **Application insights** panel has its own submission cohort and controls;

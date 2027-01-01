@@ -10,8 +10,10 @@ directory. On macOS, open Finder, press Shift-Command-G and paste this path:
 The live file is `offersteps.sqlite3`. The **Data** section creates standalone
 SQLite snapshots in the sibling `backups` directory. No network service is
 involved. Snapshots contain application records, contact details, notes,
-status events and all saved versions of interview stages. Treat the files
-as sensitive. They have no separate password or application-level encryption.
+status events, all saved versions of interview stages, résumé roles and versions,
+and the actual contents of every attached PDF, independent of display filters.
+For a portable copy without the PDF files, use [JSON without PDF contents](transfer.md).
+Treat snapshots as sensitive. They have no separate password or application-level encryption.
 On Unix the app creates its data and backup directories with owner-only access
 (0700) and its database and new snapshots as 0600. These are filesystem
 permissions, not encryption. Protect copied exports and older snapshots separately.

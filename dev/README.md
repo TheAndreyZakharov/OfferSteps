@@ -20,6 +20,18 @@ with a separate WebView profile. The first launch populates synthetic records;
 reopening or rebuilding keeps your edits to that DEV data. Native notification
 banners are disabled in DEV. Close the DEV app before rebuilding it.
 
+A fresh DEV database includes three fictional target roles, two résumé
+versions per role, and six local sample PDFs. Some sample applications stay
+unassigned so all four filter choices can be tested. To compare versions,
+open **Analytics → Compare résumés** after selecting one version for that page.
+
+On the first launch after upgrading a marked schema-11 DEV database, the app
+adds the sample library and links unchanged original sample cards without replacing the
+database or changing the cards’ existing fields. Deleted cards are not
+recreated, and later launches do not repeat the enrichment. This applies
+only to the DEV database. The normal app neither creates sample résumés nor
+guesses links for existing free-text résumé labels.
+
 The signed application contains its full source commit in
 `Contents/Resources/OFFERSTEPS_DEV_BUILD.json`. Existing generated DEV apps
 are replaced atomically only after verifying their identifier, provenance and

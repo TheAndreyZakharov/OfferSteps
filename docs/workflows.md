@@ -125,4 +125,37 @@ the agenda: even a dense day loads in pages of 500 entries, rather than
 loading a whole month's individual records into the window. An interview's
 type, duration and actual feedback time feed the optional
 [cohort analysis](analytics.md). See [data transfer](transfer.md) for CSV,
-Excel and full-fidelity JSON, and [local recovery](data.md) for drafts.
+Excel and JSON with optional PDF contents, and [local recovery](data.md) for drafts.
+
+## Résumé profiles
+
+Open **Résumés / Резюме**, add a role, then add a version such as **v1**.
+**Choose PDF…** opens the native file picker. A version may start without a
+file; cancelling the picker does not remove it. Once attached, the PDF is
+immutable. Add **v2** for the next revision. To open a copy in your usual PDF
+reader, use **Save PDF as…** in the library or **Save a PDF copy…** on an
+application. Nothing is submitted to an employer.
+
+**Global profile** sets the default view for business pages. Select all
+résumés, unassigned records, a whole role, or one version. The concrete
+global version is prefilled on new applications; a role with one active
+version can also prefill it. When a role has several versions, explicitly
+choose one or select **Unassigned**. Existing applications never change
+when the global profile changes. To reassign one, open its card and change
+**Résumé for this application**. Old free-text labels remain intact and are
+not silently matched to roles or versions.
+
+**This page** normally follows the global selection. An override affects
+only that page and never changes the default for a new card. **Reset**
+restores inheritance. Overview drilldowns carry their exact scope temporarily;
+**Return** goes back without rewriting the destination's saved preference.
+Only the All résumés view includes standalone reminders and companies with no
+applications. Scheduled notifications are not affected by these view filters.
+
+Archiving a version or role removes it from new application choices, without
+deleting PDFs, past assignments or results. A current card can retain its
+archived version. Archived versions are still available in history filters.
+The DEV and production UI keep résumé filter preferences separately. A full
+snapshot restore or full JSON import resets résumé scope IDs to prevent linking
+a previous selection to an unrelated imported role. Table imports and routine
+edits do not reset them.

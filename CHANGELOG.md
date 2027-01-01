@@ -45,3 +45,10 @@
 - Added a hybrid release process with local Apple silicon packages and
   native Windows/Linux builds, one combined archive and verified SHA-256
   manifests for all three platforms.
+- Added a local résumé library with version-specific PDF attachments, global
+  and per-page filters, and explicit version assignments on applications.
+- Added side-by-side cohort counts and chart overlays for résumé versions.
+  The DEV sample now includes fictional résumé files for three target roles.
+- Extended snapshots and data transfer to preserve résumé assignments.
+  JSON excludes PDF contents unless explicitly selected; spreadsheets
+  never contain attached PDFs.
